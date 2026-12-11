@@ -40,6 +40,28 @@ services:
       - keys:/app/keys
       - skills:/app/skills
 
+  # The runner must share the panel's task workspaces and egress-audit directory. In the base file
+  # both sides bind ./data, so they meet on the host. Here the panel's /app/data is the named volume,
+  # so the runner mounts the same volume's subpaths. It hands workers the volume's path inside the
+  # Docker VM, because the runner can only give workers host-path binds. Without this, a worker's
+  # /workspace is an empty host folder ("chdir to cwd /workspace/iN ... no such file or directory"),
+  # every Bash call fails, and the panel never sees the egress audit log.
+  artex-runner:
+    volumes:
+      - type: volume
+        source: data
+        target: /app/data/tasks
+        volume:
+          subpath: tasks
+      - type: volume
+        source: data
+        target: /app/data/egress-audit
+        volume:
+          subpath: egress-audit
+    environment:
+      ARTEX_HOST_WORKSPACE_ROOT: /var/lib/docker/volumes/${COMPOSE_PROJECT_NAME:-artex}_data/_data/tasks
+      ARTEX_HOST_AUDIT_ROOT: /var/lib/docker/volumes/${COMPOSE_PROJECT_NAME:-artex}_data/_data/egress-audit
+
 volumes:
   data:
   keys:

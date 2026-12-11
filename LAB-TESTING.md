@@ -224,3 +224,4 @@ Keep each host port on `127.0.0.1`.
 | The goal says `localhost` or `127.0.0.1` and nothing works | Those addresses are always blocked inside the sandbox. Use `http://10.250.0.10:3000`. |
 | Requests time out instead of returning 403 | The lab is down (`./run.sh lab status`), or the network lost its routed mode. Recreate it with `./run.sh lab down && ./run.sh lab up`. |
 | The **Task egress** card is empty | The agents haven't sent a request yet. Give the task a minute, then reload the page. |
+| Every Bash call fails with `chdir to cwd ("/workspace/iN") ... no such file or directory`, and Task egress says *"The per-task audit file is not being written yet"* | The runner isn't sharing the Docker volume with ARTEX. This was fixed in `docker-compose.desktop.yml` (commit "desktop overlay: share task workspaces…"). Pull the fix, run `./run.sh restart`, then reply to the paused intent so it retries. |
