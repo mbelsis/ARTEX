@@ -18,6 +18,7 @@ Run every command from the `ARTEX` folder (`~/Documents/GitHub/ARTEX`).
 | Lab in **your** browser | <http://127.0.0.1:3000> |
 | Lab address for the **ARTEX agents** | `http://10.250.0.10:3000` |
 | Scope entry to approve in the task | `10.250.0.10/32` |
+| Task form settings | [Configuring the New task form](#configuring-the-new-task-form) |
 
 ---
 
@@ -47,8 +48,9 @@ The first start downloads the Juice Shop image (about 530 MB unpacked). Later st
 1. **Look at the target yourself.** Open <http://127.0.0.1:3000>. You should see the Juice Shop
    storefront.
 
-2. **Create the task.** In the ARTEX console (<http://localhost:8787>), create a task with a goal
-   such as:
+2. **Create the task.** In the ARTEX console (<http://localhost:8787>), click **New task** and
+   fill in the form as described in [Configuring the New task form](#configuring-the-new-task-form)
+   below. The short version is a goal such as:
 
    > Assess the web application at http://10.250.0.10:3000 for vulnerabilities.
 
@@ -66,6 +68,69 @@ The first start downloads the Juice Shop image (about 530 MB unpacked). Later st
    **Task egress** card:
    - `10.250.0.10:3000` with decision **allow**: the agents are reaching the lab.
    - Only **deny** lines, or none at all: the scope wasn't approved (see Troubleshooting).
+
+---
+
+## Configuring the New task form
+
+How to fill in each field of the **New task** form for the Juice Shop lab.
+
+### Fill these in
+
+| Field | Value |
+|---|---|
+| **Name** | `Juice Shop lab test` |
+| **Task category** | `lab-tests`. It's only a label for filtering the task list. It has no effect on the agents. |
+| **Description** | `OWASP Juice Shop, a deliberately vulnerable training web shop, running in a local lab at http://10.250.0.10:3000. Authorized test target.` |
+| **Goal** | `Assess the web application at http://10.250.0.10:3000 for vulnerabilities. Prove each finding with a working request.` |
+
+Always use `10.250.0.10` in the description and goal, never `localhost` or `127.0.0.1`.
+
+### Leave these empty
+
+- **Template**, **Upload files**, **Linked tasks**, **Linked company asset scope**.
+- **Task-level asset intercept / allow rules**: the sandbox scope you approve after creating the
+  task already limits the agents to `10.250.0.10`.
+- **LLM config chain** / **Enable multi-LLM worker rotation**: the task then uses your active
+  profile (DeepSeek).
+
+### Test accounts (optional)
+
+To get authenticated testing, add one account:
+- domain `10.250.0.10`
+- username `artex-test@juice.sh`
+- password left empty, so the agent registers the account itself and records the password it chose
+
+Juice Shop allows open sign-up, so this works. Use throwaway accounts only: whatever you enter
+here is sent to your LLM provider.
+
+### Advanced settings
+
+| Setting | Choice | Why |
+|---|---|---|
+| Task timeout (minutes) | `60`–`90` | Caps how much LLM usage a first run can spend. Empty means no limit. |
+| Planner heartbeat | Leave the default (10) | |
+| Dispatch the first intent directly | Off | |
+| Task mode | **Goal** | Stops once findings are proven. **Coverage** keeps exploring the whole app and costs much more. |
+| Network target gate | **Auto** (on when the task is scoped) | Lets you see and approve outbound targets. |
+| Turbo mode | Off for the first run | So you see each approval. You can turn it on later for the lab. Turbo never approves the Task Scope for you. |
+
+### After you click Create
+
+1. **Approve the scope** (step 3 of [Run a test](#2-run-a-test)). When the task shows
+   **Scope approval needed**, approve `10.250.0.10/32`.
+2. **Answer target-gate prompts.** When an agent asks to contact `10.250.0.10`, approve it. Refuse
+   any other target: the lab needs nothing else.
+3. **Check the Task egress card** on the task's **Overview** tab. Within a few minutes it should
+   list `10.250.0.10:3000` with decision `allow`.
+
+If you see only `deny` lines, or the agents report 403 errors, the scope wasn't approved.
+
+The two approvals are separate:
+- **Task Scope** opens the network path from the sandbox to the lab.
+- **The target gate** lets an individual tool call run.
+
+The agents need both.
 
 ---
 
