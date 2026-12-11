@@ -6,6 +6,8 @@ fully on while you test.
 
 Run every command from the `ARTEX` folder (`~/Documents/GitHub/ARTEX`).
 
+> New to ARTEX? Start with [GETTING-STARTED.md](GETTING-STARTED.md): the concepts, the screens, and a checklist for testing company applications.
+
 ---
 
 ## At a glance

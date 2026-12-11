@@ -5,6 +5,8 @@ A guide to installing, running, rebuilding, reinstalling and removing ARTEX on t
 
 ---
 
+> New to ARTEX? Start with [GETTING-STARTED.md](GETTING-STARTED.md): the concepts, the screens, and a checklist for testing company applications.
+
 ## 1. Quick reference
 
 Run every command from the `ARTEX` folder (`~/Documents/GitHub/ARTEX`).

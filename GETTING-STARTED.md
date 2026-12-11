@@ -1,0 +1,236 @@
+# Getting started with ARTEX
+
+A beginner's guide: what ARTEX does, how to read its screens, how to learn it safely on the lab,
+and what to do before you test your company's applications.
+
+Related guides:
+- [RUNNING-LOCALLY.md](RUNNING-LOCALLY.md): install, start, stop, rebuild, back up.
+- [LAB-TESTING.md](LAB-TESTING.md): the Juice Shop lab, and how to fill in the New task form.
+- [DEEPSEEK-SETUP.md](DEEPSEEK-SETUP.md): configuring a model profile.
+- [SANDBOX-TOOLKIT.md](SANDBOX-TOOLKIT.md): the tools the agents have inside the sandbox.
+
+---
+
+## 1. The mental model
+
+ARTEX is a team of AI agents that runs a penetration test for you. You give it a target and a
+goal. It plans the work, runs real tools against the target inside an isolated sandbox, and
+reports each vulnerability with proof.
+
+```
+You write a TASK  (target + goal)
+   │
+   ▼
+PLANNER ─ turns your goal into GOALS: checkable outcomes,
+   │      e.g. "every vulnerability is proven with a working request"
+   │
+   ├─ splits the work into INTENTS: one job each,
+   │  e.g. "map the attack surface", "test injection", "test access control"
+   ▼
+WORKERS ─ one AI agent per intent. It runs tools (curl, sqlmap, nuclei, nikto…)
+   │      inside the sandbox, which can only reach the scope you approved
+   ▼
+FINDINGS ─ each vulnerability with severity, explanation and proof (request + response)
+```
+
+You are the **operator**. ARTEX does the testing; you decide what it may touch, answer its
+questions and judge its findings.
+
+---
+
+## 2. The words you'll see
+
+| Term | What it means | What you do |
+|---|---|---|
+| **Task** | One engagement: a target, a goal, settings | Create it |
+| **Goal** | The outcome the task works toward. The planner writes a checkable version under **Goal management**. | Read it to check the planner understood you. Edit it if not. |
+| **Intent** | One unit of work given to one worker agent | Watch it, or read it afterwards to see what was tried |
+| **Worker** | The agent carrying out an intent | Nothing |
+| **Scope** (Test scope) | The addresses the sandbox may reach. Only entries **you** approve open the network. | **Approve once per task.** This is your main safety control. |
+| **Target gate** | Asks before agents contact a host for the first time | Approve the target, refuse anything unexpected |
+| **Turbo mode** | Approves target-gate prompts automatically (never the scope) | Leave off until you trust the setup |
+| **Operation constraints** | Rules the planner must respect, e.g. "test only 10.250.0.10:3000" | Add your rules of engagement here |
+| **Mutation lease** | Only one agent at a time may send requests that change the target: register, log in, post, order, delete | Nothing; agents queue for it automatically |
+| **Needs attention** / **Operator input** | An agent is stuck and asks you a question; its intent pauses | Answer in the intent; it resumes |
+| **Coverage** | Rough share of the discovered surface that has been tested | A guide, not a guarantee |
+| **Task egress** | A log of every connection the sandbox made: `allow` or `deny` | Check it to confirm the agents stayed in scope |
+| **Finding** | A reported vulnerability with proof | Verify it (section 5) |
+
+---
+
+## 3. Reading the task screen
+
+The task page shows a lot. These are the parts that matter, roughly top to bottom:
+
+| Panel | What to look at |
+|---|---|
+| **Task description & goal** | What you wrote. |
+| **Goal management** | The planner's checkable version of your goal, and whether it is *In progress* or met. |
+| **Operation constraints** | The limits the planner set for itself, such as "Testing is limited to …". Check they match your authorization. |
+| **Task-level asset intercept / allow** | Optional allow/block rules. Usually empty. |
+| **Target gate** / **Turbo mode** | Whether outbound targets need your approval. |
+| **Asset test coverage** | How much of what was found has been tested. "Incomplete scan" means: a missing finding does not mean the app is clean. |
+| **LLM token usage** | Calls and tokens per model. **This is your cost.** Watch it on the first runs. |
+| **Test scope** | The entries that open the sandbox's network. Must show your target, approved. |
+| **Task egress** | *Enforced allowlist* should be exactly your target. The decision list should be all `allow` lines to your target. A `deny` means an agent tried something outside scope, and the proxy blocked it. |
+| **Heartbeat** | Whether the task is alive: engine state (*Exploring*), running workers, last activity. |
+| **Running intents** | What each agent is doing right now. |
+| **Needs attention** | Questions waiting for you. **Check this regularly**: a paused intent waits forever. |
+| **Recent findings** | Vulnerabilities reported so far. |
+
+### Messages that look alarming but are normal
+
+| Message | Meaning |
+|---|---|
+| `Blocked by hook: [ARTEX platform control, not target defense] … mutation lease for host … is held by intent #32` | Another agent is currently changing data on the target, and this one must wait. It does read-only work meanwhile. Not an error. |
+| `capability_shadow_warning: intent declares no capability gains` | An internal bookkeeping note. Ignore it. |
+| `Terminal state: aborted_tools … operator_handoff` | The intent paused to ask you something. Answer it in **Needs attention**. |
+| `sandbox egress empty: … none currently grant egress` (in the server log) | The task started before you approved the scope. It clears once you approve. |
+| `planning error: local error: tls: bad record MAC` (in the server log) | A network hiccup talking to the model provider. The planner retries on its own. |
+
+### Messages that need you
+
+| Message | What to do |
+|---|---|
+| An agent asks you to run a command on your computer (e.g. `docker exec …`) | **Don't run it blindly.** It usually means something in the setup is broken. Find the cause first, then answer the agent. |
+| HTTP **403** from the egress proxy / *"approve the target in Task Scope"* | Scope not approved. Approve it in **Test scope**. |
+| `chdir to cwd ("/workspace/iN") … no such file or directory` | The sandbox can't see its working folder. See Troubleshooting in [LAB-TESTING.md](LAB-TESTING.md). |
+| The same question keeps coming back, or no activity for a long time | Read the intent's transcript. Then answer, or stop the task. |
+
+---
+
+## 4. Your role during a run
+
+1. **At the start:** approve the scope. Check **Operation constraints** and **Goal management**
+   match what you meant.
+2. **During the run:** every 10–15 minutes, check **Needs attention**, **LLM token usage** and
+   **Task egress**. Look for `deny` lines.
+3. **At the end:** review every finding (section 5). Then stop the task if it's still running.
+
+You don't need to read every intent. Open one only when it's stuck or when a finding looks
+surprising.
+
+---
+
+## 5. Judging findings
+
+An AI agent can be wrong or overstate severity. Treat every finding as a claim to verify:
+
+1. **Read the proof.** A good finding has a concrete request and a response that shows the impact,
+   for example data from another user. "The server might be vulnerable" is not proof.
+2. **Replay it yourself.** Run the request with `curl` or in the browser. In the lab, use
+   `http://127.0.0.1:3000` instead of `10.250.0.10:3000`.
+3. **Check the severity.** Ask what an attacker actually gains. Adjust the severity if it's
+   overstated.
+4. **Look for duplicates.** Several findings may share one root cause.
+5. **Remember what's missing.** Coverage below 100%, or an "incomplete scan", means untested areas
+   remain.
+
+### Practising on Juice Shop
+
+Juice Shop lists its own vulnerabilities on a scoreboard: <http://127.0.0.1:3000/#/score-board>.
+After a task, compare what ARTEX found with the scoreboard. Solved challenges are marked there
+too. This shows what it's good at, and what it misses.
+
+---
+
+## 6. A learning path
+
+| Run | What to change | What you learn |
+|---|---|---|
+| 1 | The default task from [LAB-TESTING.md](LAB-TESTING.md) | The screens, approvals and findings |
+| 2 | Add a test account (leave the password empty) | Authenticated testing: IDOR, privilege escalation |
+| 3 | A narrow goal, e.g. *"Find authentication and access-control flaws only."* | How a focused goal changes results and cost |
+| 4 | **Task mode: Coverage** instead of **Goal** | Breadth against cost |
+| 5 | A different model profile, on the same goal | How model choice affects quality and cost |
+
+Between runs, `./run.sh lab down && ./run.sh lab up` resets Juice Shop to a clean state.
+
+---
+
+## 7. Before you test your company's applications
+
+These matter more than any ARTEX setting.
+
+### Checklist
+
+- [ ] **Written authorization** from the application owner, and from security or legal if your
+      company requires it. It names:
+      - the systems (exact hostnames or IPs)
+      - the time window
+      - that automated, AI-driven testing is allowed, including attacks like SQL injection,
+        brute force and data changes
+- [ ] **A staging or test environment, not production.** Agents register users, place orders and
+      send attack payloads. They really change data.
+- [ ] **Test accounts and test data only.** Never real customer data or real credentials.
+- [ ] **Your company allows sending application data to the model provider.** Everything the agents
+      see goes to the provider: responses, error messages, any credentials you enter. Enterprise
+      agreements usually cover this. Check first.
+- [ ] **The owning team knows when you're testing**, so alerts and monitoring don't trigger an
+      incident response, and so someone can stop you if the app misbehaves.
+- [ ] **Backups or an easy reset of the test environment.**
+
+### In ARTEX
+
+- **Scope:** approve only the exact hosts you're authorized to test, e.g.
+  `staging-app.company.com`. Never broad ranges like `10.0.0.0/8`. Out-of-scope requests then fail
+  (403), whatever the agents try.
+- **Operation constraints:** write your rules of engagement into the description and goal, e.g.
+  *"Do not run denial-of-service or brute-force tests. Do not delete data. Test only
+  staging-app.company.com."* The planner turns these into constraints. Check them in
+  **Operation constraints**.
+- **Timeout:** always set one, e.g. 60–120 minutes.
+- **Target gate:** keep it on (Auto), and Turbo off, for the first runs against a real app.
+
+### Making the app reachable
+
+Company apps work differently from the lab:
+- **Public or internet-facing staging:** nothing to set up. Use its hostname in the goal and
+  approve it in scope.
+- **Only on the corporate network or VPN:** the sandbox's traffic leaves through Docker Desktop on
+  your Mac, so first check that a container can reach it:
+  ```bash
+  docker run --rm curlimages/curl -s -o /dev/null -w '%{http_code}\n' https://staging-app.company.com/
+  ```
+  A status code (200, 302, 401…) means it's reachable. A timeout means Docker can't see your VPN's
+  networks. Fix that before you start a task.
+- **Internal names:** if the hostname only resolves on the corporate DNS, the sandbox may not
+  resolve it. Ask for help before working around it.
+
+---
+
+## 8. Choosing a model
+
+The model does the thinking: better models find and prove more, but cost more per token. A
+Juice Shop run used about **1.9 million input tokens** for a handful of findings, so check prices
+before long runs.
+
+| Model | When |
+|---|---|
+| DeepSeek (Flash) | Cheap. Good for learning the tool on the lab. Don't use it for company apps unless your company allows sending data to DeepSeek. |
+| Claude Sonnet | A good balance of quality and cost. |
+| Claude Opus | The strongest generally available Claude model. |
+| **Claude Mythos** | Not generally available: Anthropic offers it to selected organizations for defensive security work. First confirm your company has access. |
+
+**Setting up a Claude profile** (Mythos or any other), in the same place you created the DeepSeek
+profile:
+- **Format:** Anthropic
+- **Base URL:** the one you were given, normally `https://api.anthropic.com`
+- **API key:** your company's key
+- **Model:** the exact model ID from Anthropic or your account team. Don't guess it.
+
+Then pick the profile as the active one, or choose it per task under **LLM config chain**.
+
+---
+
+## 9. Quick reference
+
+| I want to… | Do this |
+|---|---|
+| Start / stop ARTEX | `./run.sh` / `./run.sh stop` |
+| Start / reset / stop the lab | `./run.sh lab up` / `./run.sh lab down && ./run.sh lab up` / `./run.sh lab down` |
+| Open the console | <http://localhost:8787> |
+| See what a stuck agent wants | Task → **Needs attention** |
+| Check the agents stayed in scope | Task → Overview → **Task egress** (only `allow` lines to your target) |
+| Check the cost | Task → **LLM token usage** |
+| Follow the server log | `./run.sh logs` |
