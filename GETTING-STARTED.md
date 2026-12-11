@@ -96,6 +96,7 @@ The task page shows a lot. These are the parts that matter, roughly top to botto
 | An agent asks you to run a command on your computer (e.g. `docker exec …`) | **Don't run it blindly.** It usually means something in the setup is broken. Find the cause first, then answer the agent. |
 | HTTP **403** from the egress proxy / *"approve the target in Task Scope"* | Scope not approved. Approve it in **Test scope**. |
 | `chdir to cwd ("/workspace/iN") … no such file or directory` | The sandbox can't see its working folder. See Troubleshooting in [LAB-TESTING.md](LAB-TESTING.md). |
+| *"DNSLog is disabled; ask the operator to configure it"* (the agent wants an out-of-band callback, e.g. to prove SSRF) | Reply **unavailable**. ARTEX only accepts an Interactsh server with a real public domain. A public service would leak target details to a third party. Where the app returns what it fetched, ask for an in-band proof instead, e.g. *"Prove the SSRF in-band: make the server fetch an internal-only URL and show the returned content."* Blind issues then stay *untested*, which is the honest result. For company tests that need this, host your own Interactsh on a company domain and configure it under DNSLog in system settings. |
 | The same question keeps coming back, or no activity for a long time | Read the intent's transcript. Then answer, or stop the task. |
 
 ---
