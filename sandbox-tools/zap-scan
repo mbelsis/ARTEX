@@ -1,0 +1,8 @@
+#!/bin/sh
+# zap-scan <url> [report-file]
+# One-shot ZAP spider + active scan of <url>, HTML report written to the task
+# workspace (default /workspace/zap-report.html). Only scan in-scope targets.
+[ -n "${1:-}" ] || { echo "usage: zap-scan <url> [report-file]" >&2; exit 2; }
+out="${2:-/workspace/zap-report.html}"
+case "$out" in /*) ;; *) out="/workspace/$out" ;; esac
+exec zap -cmd -quickurl "$1" -quickprogress -quickout "$out"

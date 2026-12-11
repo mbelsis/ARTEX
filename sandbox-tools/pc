@@ -1,0 +1,25 @@
+#!/bin/sh
+# pc <command> [args...]
+# Run a command with all its TCP connections forced through this task's SOCKS5
+# egress proxy (proxychains-ng). Use it for tools that ignore HTTP_PROXY/ALL_PROXY,
+# e.g.:  pc /usr/bin/nmap -sT -Pn -n -sV -p 80,443 10.0.0.5
+#        pc hydra -l admin -P /opt/seclists/Passwords/Common-Credentials/top-20-common-SSH-passwords.txt ssh://10.0.0.5
+# The proxy still enforces the task scope: out-of-scope connections are refused.
+p="${ALL_PROXY:-${all_proxy:-}}"
+[ -n "$p" ] || { echo "pc: ALL_PROXY is not set (no task proxy)" >&2; exit 1; }
+hp="${p#*://}"; hp="${hp%%/*}"; hp="${hp##*@}"
+host="${hp%:*}"; port="${hp##*:}"
+ip="$(getent ahostsv4 "$host" 2>/dev/null | awk 'NR==1{print $1}')"
+[ -n "$ip" ] || ip="$host"
+conf="$(mktemp /tmp/proxychains.XXXXXX)"
+cat > "$conf" <<CONF
+strict_chain
+proxy_dns
+remote_dns_subnet 224
+tcp_read_time_out 15000
+tcp_connect_time_out 8000
+quiet_mode
+[ProxyList]
+socks5 $ip $port
+CONF
+PROXYCHAINS_CONF_FILE="$conf" exec proxychains4 -q -f "$conf" "$@"

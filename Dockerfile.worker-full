@@ -1,0 +1,155 @@
+# ARTEX worker sandbox, "full" toolkit edition (local addition, not upstream).
+#
+# Extends the stock artex-worker:local image with the panel's scanner toolchain and
+# extra pentest tools, so the AI agents get them INSIDE the per-task sandbox and
+# isolation stays intact. The sandbox properties come from the runner, not
+# from this file, and are unchanged: read-only rootfs, uid 10001, cap_drop ALL,
+# no-new-privileges, no default route, every connection through the task's
+# egress proxy (HTTP_PROXY / ALL_PROXY).
+#
+# Build order: artex:local and artex-worker:local must exist first (./run.sh build).
+#   docker build -f Dockerfile.worker-full -t artex-worker-full:local .
+# Enabled with ARTEX_WORKER_IMAGE=artex-worker-full:local in .env.
+#
+# Every download is pinned: a commit, a SHA-256, or a signed apt repo whose key
+# fingerprint is asserted.
+
+# Panel image: reuse its already checksum-verified scanner binaries, sqlmap and nuclei templates.
+FROM artex:local AS panel
+
+FROM artex-worker:local
+USER root
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+
+# ---------------------------------------------------------------- apt tools ---
+# Same recon/brute-force staples as the panel image, plus proxychains (to push
+# tools without proxy support through the task proxy), Java for ZAP and Perl
+# modules for Nikto. Raw-socket tools (arp-scan, fping, …) are left out: the
+# worker has no NET_RAW capability and no route, so they cannot work here.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      proxychains4 \
+      hydra ncrack john sshpass ssh-audit whois sqlite3 xxd unzip xz-utils file gnupg \
+      python3-impacket python3-paramiko python3-scapy python3-requests \
+      python3-bs4 python3-lxml python3-yaml \
+      openjdk-17-jre-headless \
+      libnet-ssleay-perl libio-socket-ssl-perl libjson-perl libxml-writer-perl \
+    && rm -rf /var/lib/apt/lists/*
+
+# ----------------------------------------------- panel scanners (verified) ---
+COPY --from=panel /usr/local/bin/nuclei /usr/local/bin/httpx /usr/local/bin/subfinder \
+                  /usr/local/bin/katana /usr/local/bin/dalfox /usr/local/bin/
+COPY --from=panel /opt/sqlmap /opt/sqlmap
+COPY --from=panel /opt/nuclei-templates /opt/nuclei-templates
+RUN ln -s /opt/sqlmap/sqlmap.py /usr/local/bin/sqlmap
+
+# ------------------------------------------------------------------- Nikto ---
+ARG NIKTO_TAG=2.6.1
+ARG NIKTO_COMMIT=d201dac320fc5187eac75e723dd07a716196ec5a
+RUN set -eux; \
+    git clone --quiet --depth 1 --branch "$NIKTO_TAG" https://github.com/sullo/nikto /opt/nikto; \
+    test "$(git -C /opt/nikto rev-parse HEAD)" = "$NIKTO_COMMIT"; \
+    rm -rf /opt/nikto/.git; \
+    printf '#!/bin/sh\nexec perl /opt/nikto/program/nikto.pl "$@"\n' > /usr/local/bin/nikto; \
+    chmod 0755 /usr/local/bin/nikto
+
+# --------------------------------------------------- ExploitDB/searchsploit ---
+ARG EXPLOITDB_COMMIT=37cb0cf60d9e14c27cef988c89ce9dc61fb9210a
+ARG EXPLOITDB_SHA256=12ef0295720b11881bc25ad0daa73ba5c1240207da752962f72f9a57982a9002
+RUN set -eux; \
+    f=/tmp/exploitdb.tar.gz; \
+    curl -fsSL --retry 5 --retry-all-errors --retry-delay 2 \
+      "https://gitlab.com/exploit-database/exploitdb/-/archive/${EXPLOITDB_COMMIT}/exploitdb-${EXPLOITDB_COMMIT}.tar.gz" -o "$f"; \
+    echo "${EXPLOITDB_SHA256}  $f" | sha256sum -c -; \
+    mkdir -p /opt/exploitdb; \
+    tar -xzf "$f" -C /opt/exploitdb --strip-components=1 --no-same-owner; \
+    rm -f "$f"; \
+    ln -s /opt/exploitdb/searchsploit /usr/local/bin/searchsploit; \
+    searchsploit -j vsftpd > /tmp/ss.json; grep -q vsftpd /tmp/ss.json; rm -f /tmp/ss.json
+
+# --------------------------------------------------------------------- ZAP ---
+# Checksum cross-checked against ZAP's official manifest (zaproxy/zap-admin ZapVersions.xml).
+ARG ZAP_VERSION=2.17.1
+ARG ZAP_SHA256=422ef5424c291a6ed7154894e83df3f4e6fbad511465c0ceaf0fc47b0eb24a58
+RUN set -eux; \
+    f=/tmp/zap.tar.gz; \
+    curl -fsSL --retry 5 --retry-all-errors --retry-delay 2 \
+      "https://github.com/zaproxy/zaproxy/releases/download/v${ZAP_VERSION}/ZAP_${ZAP_VERSION}_Linux.tar.gz" -o "$f"; \
+    echo "${ZAP_SHA256}  $f" | sha256sum -c -; \
+    mkdir -p /opt/zap; \
+    tar -xzf "$f" -C /opt/zap --strip-components=1 --no-same-owner; \
+    rm -f "$f"; \
+    test -f "/opt/zap/zap-${ZAP_VERSION}.jar"; \
+    ln -s "/opt/zap/zap-${ZAP_VERSION}.jar" /opt/zap/zap.jar
+
+# -------------------------------------------------------------- Metasploit ---
+# Rapid7's signed apt repository (nightly builds); the signing key fingerprint is asserted.
+ARG MSF_KEY_FPR=97B32012EA1176F053727A95C048F0B49DEEC457
+RUN set -eux; \
+    curl -fsSL https://apt.metasploit.com/metasploit-framework.gpg.key -o /tmp/msf.key; \
+    fpr="$(gpg --show-keys --with-colons /tmp/msf.key | awk -F: '/^fpr/{print $10; exit}')"; \
+    test "$fpr" = "$MSF_KEY_FPR"; \
+    gpg --dearmor < /tmp/msf.key > /usr/share/keyrings/metasploit.gpg; \
+    rm -f /tmp/msf.key; \
+    echo "deb [signed-by=/usr/share/keyrings/metasploit.gpg] https://apt.metasploit.com/ lucid main" \
+      > /etc/apt/sources.list.d/metasploit.list; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends metasploit-framework; \
+    rm -rf /var/lib/apt/lists/*; \
+    dpkg-query -W -f='metasploit-framework ${Version}\n' metasploit-framework
+
+# ------------------------------------------------- SecLists (curated subset) ---
+# Same pinned revision as wordlists/fetch-seclists.sh. Sparse checkout: the full
+# repository is ~3.6 GB; these directories cover content discovery, DNS,
+# fuzzing, default/common credentials and usernames.
+ARG SECLISTS_REV=081acf4308a0822a92d90fbb044f8393985f00ee
+RUN set -eux; \
+    git clone --quiet --filter=blob:none --no-checkout https://github.com/danielmiessler/SecLists /opt/seclists; \
+    git -C /opt/seclists sparse-checkout set --no-cone \
+      '/Discovery/Web-Content/' '/Discovery/DNS/' '/Discovery/Infrastructure/' \
+      '/Fuzzing/' '/Passwords/Common-Credentials/' '/Passwords/Default-Credentials/' '/Usernames/'; \
+    git -C /opt/seclists checkout --quiet "$SECLISTS_REV"; \
+    test "$(git -C /opt/seclists rev-parse HEAD)" = "$SECLISTS_REV"; \
+    rm -rf /opt/seclists/.git; \
+    chmod -R a+rX /opt/seclists; \
+    du -sh /opt/seclists
+
+# sqlmap's shebang is "env python"; the worker only has python3.
+RUN rm -f /usr/local/bin/sqlmap \
+ && printf '#!/bin/sh\nexec python3 /opt/sqlmap/sqlmap.py "$@"\n' > /usr/local/bin/sqlmap \
+ && chmod 0755 /usr/local/bin/sqlmap
+
+# ------------------------------------------------- impacket example scripts ---
+# Debian's python3-impacket ships only 5 impacket-* commands. Add the full examples
+# set from the upstream tag that matches the installed library (0.10.0), as
+# impacket-<name> wrappers (secretsdump, psexec, GetUserSPNs, smbclient, ...).
+ARG IMPACKET_TAG=impacket_0_10_0
+ARG IMPACKET_SHA256=2939d3969f3311841e160d94ffbe4f27bb79e97fb1958ce89bbb7f3fb2f5214b
+RUN set -eux; \
+    f=/tmp/impacket.tar.gz; \
+    curl -fsSL --retry 5 --retry-all-errors --retry-delay 2 \
+      "https://github.com/fortra/impacket/archive/refs/tags/${IMPACKET_TAG}.tar.gz" -o "$f"; \
+    echo "${IMPACKET_SHA256}  $f" | sha256sum -c -; \
+    mkdir -p /tmp/imp /opt/impacket-examples; \
+    tar -xzf "$f" -C /tmp/imp --strip-components=1 --no-same-owner; \
+    cp /tmp/imp/examples/*.py /opt/impacket-examples/; \
+    rm -rf /tmp/imp "$f"; \
+    for py in /opt/impacket-examples/*.py; do \
+      n="impacket-$(basename "$py" .py)"; \
+      [ -e "/usr/bin/$n" ] && continue; \
+      printf '#!/bin/sh\nexec python3 %s "$@"\n' "$py" > "/usr/local/bin/$n"; \
+      chmod 0755 "/usr/local/bin/$n"; \
+    done; \
+    test -x /usr/local/bin/impacket-GetUserSPNs; test -x /usr/local/bin/impacket-psexec
+
+# ---------------------------------------------------------------- wrappers ---
+COPY sandbox-tools/ /usr/local/bin/
+RUN chmod 0755 /usr/local/bin/pc /usr/local/bin/zap-scan /usr/local/bin/zap \
+ && find / -xdev -perm /6000 -type f -exec chmod a-s {} + \
+ && chmod -R a+rX /opt
+
+USER 10001:10001
+WORKDIR /workspace
+ENV NUCLEI_TEMPLATES_DIR=/opt/nuclei-templates \
+    DISABLE_NUCLEI_TEMPLATES_PUBLIC_DOWNLOAD=true \
+    SECLISTS=/opt/seclists \
+    ZAP_HOME=/workspace/.zap

@@ -1,0 +1,18 @@
+#!/bin/sh
+# zap [ZAP options...]
+# Headless OWASP ZAP with its home in the task workspace and all outbound
+# traffic sent through this task's HTTP egress proxy.
+# Examples:  zap -cmd -quickurl http://target/ -quickout /workspace/zap.html
+#            zap -daemon -host 127.0.0.1 -port 8090 -config api.disablekey=true &
+ZAP_HOME="${ZAP_HOME:-/workspace/.zap}"
+mkdir -p "$ZAP_HOME"
+set --  -dir "$ZAP_HOME" "$@"
+p="${HTTP_PROXY:-${http_proxy:-}}"
+if [ -n "$p" ]; then
+  hp="${p#*://}"; hp="${hp%%/*}"; hp="${hp##*@}"
+  set -- "$@" \
+    -config network.connection.httpProxy.enabled=true \
+    -config network.connection.httpProxy.host="${hp%:*}" \
+    -config network.connection.httpProxy.port="${hp##*:}"
+fi
+exec java -Xmx${ZAP_HEAP:-1g} -jar /opt/zap/zap.jar "$@"
