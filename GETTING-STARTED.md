@@ -6,7 +6,8 @@ and what to do before you test your company's applications.
 Related guides:
 - [RUNNING-LOCALLY.md](RUNNING-LOCALLY.md): install, start, stop, rebuild, back up.
 - [LAB-TESTING.md](LAB-TESTING.md): the Juice Shop lab, and how to fill in the New task form.
-- [DEEPSEEK-SETUP.md](DEEPSEEK-SETUP.md): configuring a model profile.
+- [DEEPSEEK-SETUP.md](DEEPSEEK-SETUP.md): configuring a DeepSeek model profile.
+- [OLLAMA-CLOUD-SETUP.md](OLLAMA-CLOUD-SETUP.md): configuring Ollama Cloud (or a local Ollama).
 - [SANDBOX-TOOLKIT.md](SANDBOX-TOOLKIT.md): the tools the agents have inside the sandbox.
 
 ---
@@ -316,6 +317,9 @@ profile:
 - **Model:** the exact model ID from Anthropic or your account team. Don't guess it.
 
 Then pick the profile as the active one, or choose it per task under **LLM config chain**.
+
+For Ollama Cloud models (DeepSeek, GLM, Kimi, MiniMax and others, hosted by Ollama), see
+[OLLAMA-CLOUD-SETUP.md](OLLAMA-CLOUD-SETUP.md).
 
 ---
 
