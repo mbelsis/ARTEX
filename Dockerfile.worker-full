@@ -107,7 +107,10 @@ RUN set -eux; \
     git -C /opt/seclists sparse-checkout set --no-cone \
       '/Discovery/Web-Content/' '/Discovery/DNS/' '/Discovery/Infrastructure/' \
       '/Fuzzing/' '/Passwords/Common-Credentials/' '/Passwords/Default-Credentials/' '/Usernames/'; \
-    git -C /opt/seclists checkout --quiet "$SECLISTS_REV"; \
+    for i in 1 2 3; do \
+      git -C /opt/seclists checkout --quiet "$SECLISTS_REV" && break; \
+      [ "$i" = 3 ] && exit 1; echo "SecLists fetch failed (attempt $i), retrying" >&2; sleep 5; \
+    done; \
     test "$(git -C /opt/seclists rev-parse HEAD)" = "$SECLISTS_REV"; \
     rm -rf /opt/seclists/.git; \
     chmod -R a+rX /opt/seclists; \
