@@ -134,6 +134,8 @@ for Juice Shop and 403 for `example.com`. The audit log showed one `allow` line 
 - The container runs with all capabilities dropped and a 1 GB memory limit.
 - Stop it with `./run.sh lab down` when you're done.
 
+**Step-by-step guide:** see [LAB-TESTING.md](LAB-TESTING.md).
+
 **More targets.** Add a service to `docker-compose.lab.yml` on the `lab` network with its own
 `ipv4_address` (for example `10.250.0.11`), then approve that `/32` in the task's scope.
 DVWA (`vulnerables/web-dvwa`) is a common second target.
