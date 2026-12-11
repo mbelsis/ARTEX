@@ -141,18 +141,34 @@ Your findings, tasks, admin account and API keys are all still there.
 Then create the admin account and add the LLM key again. The existing `.env` is reused,
 which is fine because the new database is created with it.
 
-### Case 4: the whole `ARTEX` folder was deleted too
+### Case 4: the whole `ARTEX` folder was deleted too, or a new computer
+
+Your copy lives in your own fork, **https://github.com/mbelsis/ARTEX**, which contains
+upstream ARTEX plus `run.sh`, the sandbox toolkit and these guides.
 
 ```bash
 cd ~/Documents/GitHub
-git clone https://github.com/BaaRai/ARTEX.git
+git clone https://github.com/mbelsis/ARTEX.git
 cd ARTEX
-# restore run.sh and RUNNING-LOCALLY.md from your backup (they are not part of the upstream repo)
 ./run.sh install
 ```
+Then, in the browser: setup token → admin password → LLM profile (see `DEEPSEEK-SETUP.md`).
 
 If the old Docker volumes still exist but the old `.env` is gone, `./run.sh install` **stops on
 purpose** (see trap 1 below). Either restore the old `.env`, or run `./run.sh uninstall --purge` first.
+
+---
+
+### Getting upstream ARTEX updates into your fork
+
+```bash
+git fetch upstream                 # upstream = github.com/BaaRai/ARTEX
+git merge upstream/main            # your files are separate, so this merges cleanly
+git push                           # update your fork
+./run.sh build && ./run.sh restart
+```
+Review what changed upstream (`git log HEAD@{1}..HEAD`) before rebuilding; it is code
+that will run with access to your targets and LLM key.
 
 ---
 
