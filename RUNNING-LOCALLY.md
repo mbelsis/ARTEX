@@ -22,6 +22,7 @@ Run every command from the `ARTEX` folder (`~/Documents/GitHub/ARTEX`).
 | Rebuild the images (incl. the full sandbox toolkit) | `./run.sh build` (add `--no-cache` for a clean rebuild), then `./run.sh restart` |
 | Remove ARTEX, **keep data** | `./run.sh uninstall` |
 | Remove ARTEX **and all data** | `./run.sh uninstall --purge` (you must type `DELETE`) |
+| Start / stop the vulnerable lab target (Juice Shop) | `./run.sh lab up` / `./run.sh lab down` (see "Testing against a lab target" below) |
 | Help | `./run.sh help` |
 
 ---
@@ -95,6 +96,47 @@ Then in the browser:
 ./run.sh status   # are the containers up, does the console answer?
 ./run.sh logs     # watch the server log, Ctrl-C to leave
 ```
+
+### Testing against a lab target
+
+`./run.sh lab up` starts OWASP Juice Shop 20.5.0, a deliberately vulnerable web shop, from
+`docker-compose.lab.yml`. It runs as its own Compose project (`artex-lab`) and is not part of
+ARTEX: `./run.sh stop` and `./run.sh uninstall` leave it alone.
+
+| | Address |
+|---|---|
+| You, in the browser | <http://127.0.0.1:3000> |
+| The ARTEX agents (task goal) | `http://10.250.0.10:3000` |
+| Task Scope entry to approve | `10.250.0.10/32` |
+
+Then, in the ARTEX console:
+
+1. Create a task with a goal such as
+   *Assess the web application at http://10.250.0.10:3000 for vulnerabilities.*
+2. When the task asks for scope, approve `10.250.0.10/32`. Without it every request from the
+   sandbox is refused (HTTP 403), even after you approve the target in the tool-call gate.
+3. Watch the task's **Task egress** card: requests to `10.250.0.10:3000` show as `allow`.
+
+**Why this address.** In sandbox mode the per-task egress proxy never opens its own networks
+(`egress-net`, `capture-net`, the task network) or the gateway of any Docker bridge. That blocks
+the usual tricks: a target on `egress-net` or on the host behind `172.17.0.1` or
+`host.docker.internal` won't work. The lab has its own bridge network `artex-lab`
+(`10.250.0.0/24`) in Docker's *routed* gateway mode, so the task proxy can reach `10.250.0.10`
+directly, and the scope opens that one address and nothing else.
+
+Checked on this machine: the real `artex-egress-proxy` with scope `10.250.0.10/32` returned 200
+for Juice Shop and 403 for `example.com`. The audit log showed one `allow` line and one `deny` line.
+
+**Safety.**
+- The port is published on `127.0.0.1` only. Never change it to `0.0.0.0`, which would expose a
+  vulnerable app to your network.
+- The image is pinned by digest.
+- The container runs with all capabilities dropped and a 1 GB memory limit.
+- Stop it with `./run.sh lab down` when you're done.
+
+**More targets.** Add a service to `docker-compose.lab.yml` on the `lab` network with its own
+`ipv4_address` (for example `10.250.0.11`), then approve that `/32` in the task's scope.
+DVWA (`vulnerables/web-dvwa`) is a common second target.
 
 ### Why you should always use `run.sh` (or the overlay) on a Mac
 

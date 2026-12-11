@@ -1,0 +1,38 @@
+# Intentionally vulnerable lab target for testing ARTEX. Separate project, never part of the ARTEX stack.
+#   ./run.sh lab up | down | status        (or: docker compose -f docker-compose.lab.yml -p artex-lab up -d)
+#
+# How the sandbox reaches it:
+#   ARTEX's per-task egress proxy refuses its own networks and every bridge gateway, so a target on
+#   egress-net or behind 172.17.0.1 is unreachable in sandbox mode. The lab gets its own bridge in
+#   "routed" gateway mode: other containers (the task egress proxy) reach 10.250.0.10 directly.
+#   Approve 10.250.0.10/32 in the task's Scope; nothing else on this network is opened.
+#
+# Exposure: the published port binds to 127.0.0.1 only (for your own browser). Never bind it to
+# 0.0.0.0: the app is deliberately vulnerable. The lab container itself can still reach the
+# internet (Docker Desktop NATs it); Juice Shop needs nothing outside, it just isn't blocked.
+name: artex-lab
+
+services:
+  juice-shop:
+    image: bkimminich/juice-shop:v20.5.0@sha256:4ad6595d7d2163136f8e54aaf6a38dea37aa1d470f46cd4da1160e659f6ccccd
+    container_name: artex-lab-juice-shop
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:3000:3000"
+    networks:
+      lab:
+        ipv4_address: 10.250.0.10
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 1g
+
+networks:
+  lab:
+    name: artex-lab
+    driver: bridge
+    driver_opts:
+      com.docker.network.bridge.gateway_mode_ipv4: routed
+    ipam:
+      config:
+        - subnet: 10.250.0.0/24
+          gateway: 10.250.0.1

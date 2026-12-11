@@ -18,6 +18,11 @@
 #   ./run.sh uninstall --purge
 #                       remove containers, images AND data volumes (asks you to type DELETE)
 #
+# Lab target (deliberately vulnerable OWASP Juice Shop, see docker-compose.lab.yml):
+#   ./run.sh lab up     start it: http://127.0.0.1:3000 for you, http://10.250.0.10:3000 for the agents
+#   ./run.sh lab down   stop and remove it
+#   ./run.sh lab status show whether it is running and answering
+#
 # On macOS and Windows (Docker Desktop) the Desktop overlay is added automatically.
 # Without it the agent-isolation self-test fails and the container restarts forever.
 set -euo pipefail
@@ -276,6 +281,34 @@ cmd_status() {
   if console_up; then ok "console answering at $URL"; else warn "console not answering at $URL"; fi
 }
 
+LAB=(docker compose -f docker-compose.lab.yml)
+LAB_TARGET="http://10.250.0.10:3000"
+cmd_lab() {
+  ensure_docker
+  case "${1:-status}" in
+    up)
+      "${LAB[@]}" up -d
+      local i
+      for i in $(seq 1 30); do
+        curl -fs -o /dev/null -m 2 http://127.0.0.1:3000/ && break
+        sleep 2
+      done
+      cmd_lab status
+      echo
+      echo "  Target for the agents : $LAB_TARGET"
+      echo "  Task Scope to approve : 10.250.0.10/32"
+      echo "  Example goal          : Assess the web application at $LAB_TARGET for vulnerabilities."
+      ;;
+    down)   "${LAB[@]}" down ;;
+    status)
+      "${LAB[@]}" ps
+      if curl -fsS -o /dev/null -m 3 http://127.0.0.1:3000/; then ok "lab answering at http://127.0.0.1:3000 (agents: $LAB_TARGET)"
+      else warn "lab not answering (start it with: ./run.sh lab up)"; fi
+      ;;
+    *) die "usage: ./run.sh lab up|down|status" ;;
+  esac
+}
+
 case "${1:-start}" in
   start)   cmd_start ;;
   stop)    cmd_stop ;;
@@ -287,6 +320,7 @@ case "${1:-start}" in
   build)     shift; cmd_build "$@" ;;
   install)   shift; cmd_install "$@" ;;
   uninstall) shift; cmd_uninstall "$@" ;;
-  -h|--help|help) sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//' ;;
+  lab)       shift; cmd_lab "$@" ;;
+  -h|--help|help) sed -n '2,27p' "$0" | sed 's/^# \{0,1\}//' ;;
   *) die "unknown command '$1' (try: ./run.sh help)" ;;
 esac
