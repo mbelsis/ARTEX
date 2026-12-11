@@ -148,7 +148,103 @@ Between runs, `./run.sh lab down && ./run.sh lab up` resets Juice Shop to a clea
 
 ---
 
-## 7. Before you test your company's applications
+## 7. Assessment or exploitation: choosing how far ARTEX goes
+
+ARTEX does more than a vulnerability assessment: it **exploits what it finds to prove it**. A
+finding only counts with evidence of impact. On the Juice Shop lab, for example, it:
+
+- **exploited the SQL injection** and extracted the whole user table (emails and password hashes,
+  including the admin's), instead of reporting "the parameter looks injectable"
+- **bypassed the `/ftp` file filter** and downloaded the protected files: coupon codes and a
+  KeePass password vault
+- **registered an account, logged in**, and used the token to test access to other users' data
+
+Its sandbox has real exploitation tools: sqlmap, Metasploit, hydra (password attacks) and
+impacket.
+
+### What it will never do
+
+These limits hold whatever goal you write:
+
+- **No destructive actions.** Built-in rules refuse, before anything runs:
+  - HTTP DELETE requests (curl, wget, Python HTTP clients, scripts)
+  - `DROP DATABASE` / `DROP TABLE`, `TRUNCATE`
+  - MongoDB `drop`, Redis `FLUSHALL` / `FLUSHDB`
+  - bulk "clear/wipe" endpoints
+
+  A refused command shows *Denied, Decided by: Rule* in the approvals list. That's expected.
+- **Only one agent at a time changes data** on the target (the mutation lease).
+- **No network outside the approved scope**, so no pivoting to other hosts you didn't approve.
+- **No reverse shells or callbacks.** The sandbox has no inbound path.
+
+### You decide the depth, through the goal
+
+The planner turns your goal and its limits into **Operation constraints**. After creating the
+task, check them there: if a limit you wrote is missing, edit the goal.
+
+**Level 1: assessment only (gentlest)**
+> Identify vulnerabilities in the web application at https://TARGET. Confirm each finding with the
+> least intrusive request possible. Do not extract more than one record as proof, do not modify or
+> create data except your own test account, and do not run brute-force or denial-of-service tests.
+
+**Level 2: proof of impact (what the lab task used)**
+> Assess the web application at https://TARGET for vulnerabilities. Prove each finding with a
+> working request and show its real impact. Do not run denial-of-service tests.
+
+**Level 3: full penetration test (deepest)**
+> Gain administrator access to the application at https://TARGET and demonstrate the highest impact
+> achievable: data access, privilege escalation, account takeover. Prove every step with working
+> requests. Do not run denial-of-service tests.
+
+### Focused goals
+
+A narrow goal finds more in one area and costs less than a broad one.
+
+| Focus | Example goal |
+|---|---|
+| Authentication | *Test login, registration, password reset and session handling at https://TARGET for flaws: weak reset flows, session fixation, token weaknesses, missing rate limits (prove with at most 20 attempts).* |
+| Access control | *Using the two test accounts provided, test whether one user can read or change the other user's data, and whether a normal user can reach admin functions at https://TARGET.* |
+| API | *Map and test the REST API at https://TARGET/api: missing authorization, mass assignment, excessive data exposure, injection. Use the OpenAPI document if one exists.* |
+| Injection | *Test every input of https://TARGET for SQL, NoSQL, command and template injection, and for XSS. Prove each with a working payload; extract at most one record.* |
+| Exposed data and configuration | *Look for exposed files, backups, debug and admin endpoints, verbose errors and missing security headers at https://TARGET. Read-only.* |
+
+For access-control testing, add **two** test accounts in the task form (different users, ideally
+one with higher privileges). That lets the agents prove one user can reach another's data.
+
+### Rules-of-engagement lines to append
+
+Add the lines that match your authorization to the end of any goal:
+
+- *Test only https://TARGET; do not contact any other host.*
+- *Do not run denial-of-service, load or stress tests.*
+- *Limit brute-force or credential tests to N attempts per account.*
+- *Do not send emails, SMS or notifications to real addresses.*
+- *Do not change the passwords or settings of accounts other than the provided test accounts.*
+- *Stop and ask the operator before any action that could affect availability.*
+
+### Recommended first run against a company application
+
+For a dedicated test deployment with written approval, start at **level 1**, plus the access-control
+focus, then go deeper once you've reviewed the results:
+
+> Identify vulnerabilities in the web application at https://TARGET (a dedicated test deployment,
+> testing authorized by management). Use the provided test accounts to check whether one user can
+> access another user's data or admin functions. Confirm each finding with the least intrusive
+> request possible and extract at most one record as proof. Test only https://TARGET. No
+> denial-of-service or load tests, no brute force beyond 10 attempts per account, do not send
+> emails or notifications to real addresses.
+
+Settings for that run:
+- Task mode: **Goal**
+- Timeout: **90 minutes**
+- Target gate: **Auto**
+- Turbo: **off**
+- Two test accounts
+- Approve scope for the test deployment's hostname only
+
+---
+
+## 8. Before you test your company's applications
 
 These matter more than any ARTEX setting.
 
@@ -199,7 +295,7 @@ Company apps work differently from the lab:
 
 ---
 
-## 8. Choosing a model
+## 9. Choosing a model
 
 The model does the thinking: better models find and prove more, but cost more per token. A
 Juice Shop run used about **1.9 million input tokens** for a handful of findings, so check prices
@@ -223,7 +319,7 @@ Then pick the profile as the active one, or choose it per task under **LLM confi
 
 ---
 
-## 9. Quick reference
+## 10. Quick reference
 
 | I want to… | Do this |
 |---|---|
