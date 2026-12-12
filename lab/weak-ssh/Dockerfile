@@ -1,5 +1,5 @@
 # Deliberately weak Linux SSH server for the ARTEX lab. NEVER expose it beyond 127.0.0.1.
-# Planted weaknesses (the answer key is in LAB-TESTING.md, section "Weak SSH server"):
+# Planted weaknesses (the answer key is in docs/guides/LAB-TESTING.md, section "Weak SSH server"):
 #   - password authentication and root login with a password allowed, no lockout
 #   - accounts with guessable passwords
 #   - sudo rule that grants root through a common binary

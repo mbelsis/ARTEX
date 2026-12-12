@@ -18,7 +18,7 @@
 #   ./run.sh uninstall --purge
 #                       remove containers, images AND data volumes (asks you to type DELETE)
 #
-# Lab targets (deliberately vulnerable, see docker-compose.lab.yml and LAB-TESTING.md):
+# Lab targets (deliberately vulnerable, see docker-compose.lab.yml and docs/guides/LAB-TESTING.md):
 #   ./run.sh lab up     start it: Juice Shop (10.250.0.10:3000) and a weak SSH server (10.250.0.11:22)
 #   ./run.sh lab down   stop and remove it
 #   ./run.sh lab status show whether it is running and answering
@@ -297,7 +297,7 @@ cmd_lab() {
       echo
       echo "  Juice Shop (web)  agents: $LAB_TARGET    scope: 10.250.0.10/32   you: http://127.0.0.1:3000"
       echo "  Weak SSH server   agents: 10.250.0.11 port 22         scope: 10.250.0.11/32   you: ssh -p 2222 <user>@127.0.0.1"
-      echo "  Guide: LAB-TESTING.md"
+      echo "  Guide: docs/guides/LAB-TESTING.md"
       ;;
     down)   "${LAB[@]}" down ;;
     status)
