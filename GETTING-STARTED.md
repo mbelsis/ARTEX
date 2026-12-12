@@ -114,6 +114,44 @@ surprising.
 
 ---
 
+### Why doesn't my task stop?
+
+A task ends only when one of these happens:
+
+1. **The planner judges the goal is met.**
+2. **The timeout is reached.**
+3. **You stop it.**
+
+With an open-ended goal and no real timeout, only the last one applies. ARTEX doesn't guess when
+you've seen enough.
+
+The first Juice Shop task shows why. It had 57 findings after about 3.5 hours and was still going:
+
+- **The goal had no finish line.** *"Assess the web application for vulnerabilities"* became
+  *"the assessment is completed"*. The planner can't tell when that is, so it keeps opening intents
+  like *"close the remaining never-tested endpoint gap"*.
+- **The target never runs dry.** Juice Shop has about 100 deliberate vulnerabilities, so each new
+  test finds something and the planner sees real progress. On a real application, new findings dry
+  up and the planner stops sooner.
+- **The timeout was effectively off.** It was saved as 366,300 seconds (about 4 days), probably
+  from a typo in the form.
+
+**Make a task stop on its own:**
+
+- **Set a real timeout.** In **Advanced settings**, *Task timeout* is in **minutes**, e.g. `90`.
+  After creating the task, check that its details show the value you meant.
+- **Give the goal a finish line.** Say what "done" means:
+  > Assess http://10.250.0.10:3000 for authentication and access-control flaws. Prove each with a
+  > working request. Stop when every login, registration, password-reset and user-data endpoint has
+  > been tested once.
+- **Narrow the focus** with a focused goal (section 7). "Test everything" on a very vulnerable
+  target never runs out.
+- **Check *Goal management*** right after creating the task. If the planner's version has no clear
+  end, edit it.
+
+**Stopping by hand is normal.** Once findings stop being new or interesting, or the token cost
+gets high, pause or stop the task. Review the findings you have before starting another run.
+
 ## 5. Judging findings
 
 An AI agent can be wrong or overstate severity. Treat every finding as a claim to verify:
