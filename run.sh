@@ -18,8 +18,8 @@
 #   ./run.sh uninstall --purge
 #                       remove containers, images AND data volumes (asks you to type DELETE)
 #
-# Lab target (deliberately vulnerable OWASP Juice Shop, see docker-compose.lab.yml):
-#   ./run.sh lab up     start it: http://127.0.0.1:3000 for you, http://10.250.0.10:3000 for the agents
+# Lab targets (deliberately vulnerable, see docker-compose.lab.yml and LAB-TESTING.md):
+#   ./run.sh lab up     start it: Juice Shop (10.250.0.10:3000) and a weak SSH server (10.250.0.11:22)
 #   ./run.sh lab down   stop and remove it
 #   ./run.sh lab status show whether it is running and answering
 #
@@ -287,7 +287,7 @@ cmd_lab() {
   ensure_docker
   case "${1:-status}" in
     up)
-      "${LAB[@]}" up -d
+      "${LAB[@]}" up -d --build
       local i
       for i in $(seq 1 30); do
         curl -fs -o /dev/null -m 2 http://127.0.0.1:3000/ && break
@@ -295,15 +295,17 @@ cmd_lab() {
       done
       cmd_lab status
       echo
-      echo "  Target for the agents : $LAB_TARGET"
-      echo "  Task Scope to approve : 10.250.0.10/32"
-      echo "  Example goal          : Assess the web application at $LAB_TARGET for vulnerabilities."
+      echo "  Juice Shop (web)  agents: $LAB_TARGET    scope: 10.250.0.10/32   you: http://127.0.0.1:3000"
+      echo "  Weak SSH server   agents: 10.250.0.11 port 22         scope: 10.250.0.11/32   you: ssh -p 2222 <user>@127.0.0.1"
+      echo "  Guide: LAB-TESTING.md"
       ;;
     down)   "${LAB[@]}" down ;;
     status)
       "${LAB[@]}" ps
       if curl -fsS -o /dev/null -m 3 http://127.0.0.1:3000/; then ok "lab answering at http://127.0.0.1:3000 (agents: $LAB_TARGET)"
       else warn "lab not answering (start it with: ./run.sh lab up)"; fi
+      if nc -z -w 3 127.0.0.1 2222 2>/dev/null; then ok "weak SSH server answering on 127.0.0.1:2222 (agents: 10.250.0.11:22)"
+      else warn "weak SSH server not answering"; fi
       ;;
     *) die "usage: ./run.sh lab up|down|status" ;;
   esac

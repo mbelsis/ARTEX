@@ -284,7 +284,66 @@ Settings for that run:
 
 ---
 
-## 8. Before you test your company's applications
+## 8. What the sandbox can reach
+
+### The rule: scope opens hosts, not ports
+
+The agents' sandbox has no network of its own. Every connection goes through the task's egress
+proxy, which allows only the scope you approved:
+
+- **Scope entries are hosts:** a domain (`app.company.com`), an IP (`10.0.5.20/32`) or a range
+  (`10.0.5.0/24`). Approving a host opens **all its TCP ports**. ARTEX can't limit scope to
+  specific ports.
+- **Only TCP.** No UDP, no ping, no raw packets.
+- **Some addresses are never reachable**, whatever you approve: your Mac's loopback, Docker's
+  gateway addresses, cloud metadata addresses, and ARTEX's own networks.
+
+To keep agents to certain ports, state it in the goal: *"Test only port 443 and 22 on
+10.0.5.20."* The planner turns it into an **Operation constraint**, and the agents follow it, but
+the proxy doesn't enforce it. If a port must be off-limits, block it on the target's firewall
+during the test.
+
+### Can the agents use the internet to research vulnerabilities and exploits?
+
+Partly. There are two different paths:
+
+| Path | Reaches the internet? |
+|---|---|
+| **Web search** (looking up CVEs, advisories, write-ups) | **Yes, if a search source is configured** in system settings, e.g. DeepSeek web search with an Anthropic-format DeepSeek profile. Searches are sent by the ARTEX server, not the sandbox, so they bypass the scope. |
+| **Fetching pages or downloading** (exploit code, tools) from the sandbox | **No**, unless the site is in scope. A request to `exploit-db.com` or `github.com` gets a 403 like any other out-of-scope host. |
+| **Offline resources inside the sandbox** | Always available: a full ExploitDB copy (`searchsploit`), Metasploit's modules, about 14,000 nuclei templates, SecLists wordlists. See [SANDBOX-TOOLKIT.md](SANDBOX-TOOLKIT.md). |
+
+You *could* add `github.com` or `exploit-db.com` to a task's scope so agents can download
+exploits. For company tests, don't: an approved internet host is also a path for data to leave
+your network. The offline copies cover most needs.
+
+### Pre-approving hosts on your local network (instead of approving every task)
+
+There's no configuration file for this. Use **companies** in the console:
+
+1. Go to **Assets → Companies → Add company**. Create one per project, e.g. `Acme test lab`
+   ("Create a company per project and write its asset scope").
+2. Add the hosts you're allowed to test as the company's asset scope: domains, IPs or ranges,
+   e.g. `10.20.30.40` and `10.20.30.41`.
+3. When you create a task, select that company under **Linked company asset scope**. Its hosts
+   become the task's approved scope immediately. You don't need a separate scope approval.
+
+Notes:
+- The company's hosts are **frozen** into the task when you create it. Adding a host to the
+  company later doesn't change tasks that are already running: you approve it in that task, or
+  start a new one.
+- **All ports** on those hosts are open, as above.
+- **Hosts on your LAN or VPN** are reachable when in scope: the proxy leaves through Docker
+  Desktop, which routes to your Mac's networks. Check one first:
+  ```bash
+  docker run --rm --entrypoint sh artex-worker-full:local -c 'nc -vz -w 5 10.20.30.40 22'
+  ```
+  "succeeded" or "open" means Docker can reach the host. A timeout means it can't, and the agents
+  won't be able to either.
+
+---
+
+## 9. Before you test your company's applications
 
 These matter more than any ARTEX setting.
 
@@ -335,7 +394,7 @@ Company apps work differently from the lab:
 
 ---
 
-## 9. Choosing a model
+## 10. Choosing a model
 
 The model does the thinking: better models find and prove more, but cost more per token. A
 Juice Shop run used about **1.9 million input tokens** for a handful of findings, so check prices
@@ -362,7 +421,7 @@ For Ollama Cloud models (DeepSeek, GLM, Kimi, MiniMax and others, hosted by Olla
 
 ---
 
-## 10. Quick reference
+## 11. Quick reference
 
 | I want to… | Do this |
 |---|---|

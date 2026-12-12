@@ -133,13 +133,13 @@ for Juice Shop and 403 for `example.com`. The audit log showed one `allow` line 
 - The port is published on `127.0.0.1` only. Never change it to `0.0.0.0`, which would expose a
   vulnerable app to your network.
 - The image is pinned by digest.
-- The container runs with all capabilities dropped and a 1 GB memory limit.
+- The containers run with capabilities dropped and memory limits.
 - Stop it with `./run.sh lab down` when you're done.
 
 **Step-by-step guide:** see [LAB-TESTING.md](LAB-TESTING.md).
 
 **More targets.** Add a service to `docker-compose.lab.yml` on the `lab` network with its own
-`ipv4_address` (for example `10.250.0.11`), then approve that `/32` in the task's scope.
+`ipv4_address` (for example `10.250.0.12`; `.10` is Juice Shop and `.11` the weak SSH server), then approve that `/32` in the task's scope.
 DVWA (`vulnerables/web-dvwa`) is a common second target.
 
 ### Why you should always use `run.sh` (or the overlay) on a Mac

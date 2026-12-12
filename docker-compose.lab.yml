@@ -1,13 +1,16 @@
-# Intentionally vulnerable lab target for testing ARTEX. Separate project, never part of the ARTEX stack.
+# Intentionally vulnerable lab targets for testing ARTEX. Separate project, never part of the ARTEX stack.
+#   juice-shop  10.250.0.10:3000  web app (OWASP Juice Shop)
+#   weak-ssh    10.250.0.11:22    weak Linux SSH server (lab/weak-ssh/Dockerfile)
 #   ./run.sh lab up | down | status        (or: docker compose -f docker-compose.lab.yml -p artex-lab up -d)
 #
 # How the sandbox reaches it:
 #   ARTEX's per-task egress proxy refuses its own networks and every bridge gateway, so a target on
 #   egress-net or behind 172.17.0.1 is unreachable in sandbox mode. The lab gets its own bridge in
 #   "routed" gateway mode: other containers (the task egress proxy) reach 10.250.0.10 directly.
-#   Approve 10.250.0.10/32 in the task's Scope; nothing else on this network is opened.
+#   Approve the target's /32 in the task's Scope (10.250.0.10/32 or 10.250.0.11/32); nothing else on
+#   this network is opened.
 #
-# Exposure: the published port binds to 127.0.0.1 only (for your own browser). Never bind it to
+# Exposure: the published ports bind to 127.0.0.1 only (for your own browser). Never bind it to
 # 0.0.0.0: the app is deliberately vulnerable. The lab container itself can still reach the
 # internet (Docker Desktop NATs it); Juice Shop needs nothing outside, it just isn't blocked.
 name: artex-lab
@@ -25,6 +28,21 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     mem_limit: 1g
+
+  weak-ssh:
+    build: ./lab/weak-ssh
+    image: artex-lab-weak-ssh:local
+    container_name: artex-lab-weak-ssh
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:2222:22"
+    networks:
+      lab:
+        ipv4_address: 10.250.0.11
+    # sshd and cron need a few capabilities to switch users; everything else is dropped.
+    cap_drop: [ALL]
+    cap_add: [CHOWN, SETUID, SETGID, SYS_CHROOT, AUDIT_WRITE, KILL, DAC_OVERRIDE, FOWNER]
+    mem_limit: 256m
 
 networks:
   lab:

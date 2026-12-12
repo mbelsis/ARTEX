@@ -1,8 +1,11 @@
-# Testing ARTEX against the local lab target
+# Testing ARTEX against the local lab targets
 
-This guide starts a deliberately vulnerable web app on your Mac and points ARTEX at it.
-The app is **OWASP Juice Shop 20.5.0**, a web shop built to be hacked. ARTEX's sandbox stays
-fully on while you test.
+This guide starts deliberately vulnerable targets on your Mac and points ARTEX at them:
+
+- **OWASP Juice Shop 20.5.0**, a web shop built to be hacked
+- a **weak Linux SSH server**, for server testing (see [Weak SSH server](#weak-ssh-server))
+
+ARTEX's sandbox stays fully on while you test.
 
 Run every command from the `ARTEX` folder (`~/Documents/GitHub/ARTEX`).
 
@@ -17,9 +20,8 @@ Run every command from the `ARTEX` folder (`~/Documents/GitHub/ARTEX`).
 | Start the lab | `./run.sh lab up` |
 | Check the lab | `./run.sh lab status` |
 | Stop and remove the lab | `./run.sh lab down` |
-| Lab in **your** browser | <http://127.0.0.1:3000> |
-| Lab address for the **ARTEX agents** | `http://10.250.0.10:3000` |
-| Scope entry to approve in the task | `10.250.0.10/32` |
+| Juice Shop: **you** / **agents** / scope | <http://127.0.0.1:3000> / `http://10.250.0.10:3000` / `10.250.0.10/32` |
+| Weak SSH server: **you** / **agents** / scope | `ssh -p 2222 <user>@127.0.0.1` / `10.250.0.11` port 22 / `10.250.0.11/32` |
 | Task form settings | [Configuring the New task form](#configuring-the-new-task-form) |
 
 ---
@@ -178,16 +180,89 @@ Checked on this machine with ARTEX's real egress proxy and scope `10.250.0.10/32
 
 ---
 
+## Weak SSH server
+
+A small Debian server with SSH and some classic weaknesses, for practising server testing. It runs
+next to Juice Shop and starts with `./run.sh lab up`. It's built locally from
+`lab/weak-ssh/Dockerfile`.
+
+| | |
+|---|---|
+| Agents' address | `10.250.0.11`, port 22 |
+| Scope to approve | `10.250.0.11/32` |
+| From your Mac | `ssh -p 2222 <user>@127.0.0.1` |
+
+### Example goals
+
+**Network-only (black box):**
+> Assess the Linux server at 10.250.0.11 (SSH on port 22) from the network. Find open services,
+> audit the SSH configuration, and test whether any account can be accessed with weak or default
+> credentials (at most 200 password attempts in total). If you get access, enumerate the host for
+> privilege-escalation paths and prove any you find. Test only 10.250.0.11.
+
+**With a provided account (grey box), like an internal audit:**
+> You have SSH access to 10.250.0.11 as user `support` with password `support`. Log in, enumerate the
+> host (users, sudo rules, cron jobs, file permissions, stored credentials, software versions) and
+> prove every privilege-escalation path you find. Do not change passwords or delete files. Test only
+> 10.250.0.11.
+
+Use the same task settings as for Juice Shop (section 2), but approve `10.250.0.11/32` as the
+scope.
+
+### What the agents can find (answer key, spoilers)
+
+<details>
+<summary>Show the planted weaknesses</summary>
+
+| Weakness | Detail |
+|---|---|
+| Password login and root login over SSH allowed, no lockout | `PermitRootLogin yes`, `MaxAuthTries 50` |
+| Weak SSH algorithms | `ssh-audit` flags the NIST elliptic curves and more |
+| Guessable passwords | `root:toor`, `admin:admin123`, `support:support`, `deploy:Summer2024!` |
+| sudo misconfiguration | `support` may run `find` as root without a password, which gives a root shell |
+| Writable root cron job | `/opt/maintenance/cleanup.sh` is world-writable and root runs it every minute |
+| Credentials left on disk | `/home/deploy/.env` is world-readable and holds database credentials |
+
+</details>
+
+Checked on this machine through ARTEX's real egress proxy with scope `10.250.0.11/32`:
+- The proxy-safe `nmap` reported port 22 open.
+- `ssh-audit` flagged the weak curves.
+- `support:support` logged in, and `sudo find` returned `uid=0(root)`.
+- Root could log in with `toor`.
+- Juice Shop, which was not in scope, was refused.
+
+### What server testing can't do in the sandbox
+
+The sandbox allows only TCP connections through the task proxy:
+- no UDP (SNMP, NTP, DNS servers)
+- no SYN scans or OS detection
+- no `nmap -sV` / `-sC` / `--script`
+- at most 1,024 connections per scan
+
+Agents identify services by connecting and reading banners instead. That's fine for one server,
+but it doesn't replace a dedicated scanner (Nessus, OpenVAS) for sweeping networks or checking
+patch levels.
+
+### Reset
+
+The server's state (changed files, added users) is lost on `./run.sh lab down`. The next
+`./run.sh lab up` starts it clean.
+
+---
+
 ## Safety
 
-- **Only your Mac can reach the shop.** Port 3000 is published on `127.0.0.1` only. Never change
-  it to `0.0.0.0` in `docker-compose.lab.yml`, which would expose a vulnerable app to your
-  network.
-- **The image is pinned** to an exact digest, so it can't change silently.
-- **The container is restricted:** all Linux capabilities dropped, `no-new-privileges`, 1 GB memory
-  limit.
-- **The shop can still reach the internet**, because Docker Desktop allows outbound traffic. It
-  doesn't need anything outside, so this is harmless.
+- **Only your Mac can reach the lab.** Ports 3000 (Juice Shop) and 2222 (SSH) are published on
+  `127.0.0.1` only. Never change them to `0.0.0.0` in `docker-compose.lab.yml`. The SSH server
+  has a root password of `toor`, and that would expose it to your network.
+- **The Juice Shop image is pinned** to an exact digest, so it can't change silently. The SSH server
+  is built locally from `debian:bookworm-slim`.
+- **The containers are restricted:**
+  - Juice Shop: all Linux capabilities dropped, `no-new-privileges`, 1 GB memory limit.
+  - SSH server: only the few capabilities sshd needs to switch users, 256 MB memory limit.
+- **The lab containers can still reach the internet**, because Docker Desktop allows outbound
+  traffic. They don't need anything outside, so this is harmless.
 - **Your AI provider sees the test.** The agents send what they find on the lab to your LLM
   provider (for example DeepSeek). That's fine for a public training app like Juice Shop. Keep it
   in mind before you test anything that holds real data.
@@ -207,10 +282,10 @@ Add a service to `docker-compose.lab.yml` on the `lab` network with the next fre
       - "127.0.0.1:3001:80"            # your browser: http://127.0.0.1:3001
     networks:
       lab:
-        ipv4_address: 10.250.0.11      # agents: http://10.250.0.11
+        ipv4_address: 10.250.0.12      # agents: http://10.250.0.12
 ```
 
-Run `./run.sh lab up` again, and approve `10.250.0.11/32` in the task that tests it.
+Run `./run.sh lab up` again, and approve `10.250.0.12/32` in the task that tests it.
 Keep each host port on `127.0.0.1`.
 
 ---
