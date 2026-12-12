@@ -286,7 +286,11 @@ Add a service to `docker-compose.lab.yml` on the `lab` network with the next fre
 ```
 
 Run `./run.sh lab up` again, and approve `10.250.0.12/32` in the task that tests it.
-Keep each host port on `127.0.0.1`.
+
+**Every port the agents should test must be published** in `ports:`, always on `127.0.0.1`. On a
+routed network, Docker lets other networks (including the task's egress proxy) reach only
+published ports. An unpublished port fails with *"Unable to CONNECT via proxy"* or a proxy
+`error`, even though the scope is approved.
 
 ---
 

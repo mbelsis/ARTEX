@@ -113,7 +113,7 @@ print_token() {
 }
 
 # Local skills shipped next to run.sh (not upstream) that describe the sandbox toolkit.
-LOCAL_SKILLS=(sandbox-toolkit)
+LOCAL_SKILLS=(sandbox-toolkit tls-audit)
 # Agents that run commands in the sandbox; local skills are made visible to them once.
 SKILL_AGENTS="'worker','pentest','retester'"
 

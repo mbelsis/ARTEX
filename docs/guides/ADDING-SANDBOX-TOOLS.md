@@ -85,32 +85,58 @@ task.
 
 ### b) Release download, pinned and checksum-verified
 
-Worked example: **testssl.sh**, a TLS/SSL configuration checker.
+Worked example: **testssl.sh**, a TLS/SSL configuration checker. **It's installed in this fork**:
+the block below is the real one from `Dockerfile.worker-full`, and it was tested end to end.
 
 ```dockerfile
-# ------------------------------------------------------------ testssl.sh ---
-ARG TESTSSL_VERSION=v3.2.1
-ARG TESTSSL_SHA256=<sha256 of the tarball>
-RUN curl -fsSL -o /tmp/testssl.tgz \
-      "https://github.com/testssl/testssl.sh/archive/refs/tags/${TESTSSL_VERSION}.tar.gz" \
+# -------------------------------------------------------------- testssl.sh ---
+ARG TESTSSL_VERSION=3.2.5
+ARG TESTSSL_SHA256=23bb53d50ae093b89631e9fff547c087f632bf35f7a3d7dc78dd4ffff56cd779
+RUN apt-get update \
+ && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends bsdextrautils \
+ && rm -rf /var/lib/apt/lists/* \
+ && curl -fsSL -o /tmp/testssl.tgz \
+      "https://github.com/testssl/testssl.sh/archive/refs/tags/v${TESTSSL_VERSION}.tar.gz" \
  && echo "${TESTSSL_SHA256}  /tmp/testssl.tgz" | sha256sum -c - \
  && mkdir -p /opt/testssl \
  && tar -xzf /tmp/testssl.tgz -C /opt/testssl --strip-components=1 \
- && rm /tmp/testssl.tgz \
- && ln -s /opt/testssl/testssl.sh /usr/local/bin/testssl \
- && testssl --version | head -3
+ && rm -f /tmp/testssl.tgz /opt/testssl/bin/openssl.* \
+ && printf '#!/bin/sh\nexec /opt/testssl/testssl.sh "$@"\n' > /usr/local/bin/testssl \
+ && chmod 0755 /usr/local/bin/testssl \
+ && { testssl --version > /tmp/ts.txt 2>&1 || true; } \
+ && grep -q "3.2.5" /tmp/ts.txt && rm -f /tmp/ts.txt
 ```
 
-The version shown is an example. Use the current release from the project's releases page. To
-get the checksum, download the same file once on your Mac and hash it:
+To get the checksum for a version, download the same file once on your Mac and hash it:
 
 ```bash
-curl -fsSL -o /tmp/t.tgz https://github.com/testssl/testssl.sh/archive/refs/tags/v3.2.1.tar.gz
+curl -fsSL -o /tmp/t.tgz https://github.com/testssl/testssl.sh/archive/refs/tags/v3.2.5.tar.gz
 shasum -a 256 /tmp/t.tgz
 ```
 
-Check the tool's own dependencies too: testssl.sh needs `bash`, `openssl` and a few standard
-utilities. Install any that are missing with an `apt-get` line in the same block.
+What building and testing it taught us:
+
+- **Check the dependencies inside the image.** testssl.sh needs `bash`, `openssl`, `dig` and
+  `hexdump`. Only `hexdump` was missing (Debian package `bsdextrautils`). To check, run
+  `docker run --rm --entrypoint bash artex-worker-full:local -c 'command -v hexdump'`.
+- **Read the tool before you trust it.** A quick search of the script showed that it contacts
+  outside services (OCSP, CRL, pwnedkeys.com) only with `--phone-out`, which is off by default. The
+  skill forbids it.
+- **Drop what doesn't apply.** The tarball bundles x86 OpenSSL binaries. On your arm64 Docker they
+  can't run, so the block deletes them, and testssl uses the system OpenSSL.
+- **The smoke test must be able to fail.**
+  - `testssl --version | grep -q …` fails the build by itself: `grep -q` stops reading early, and
+    with `pipefail` that counts as an error (exit code 141).
+  - Ending the block with `…; grep …; rm …` never fails, because only the last command's exit code
+    counts.
+  - The form above writes to a file first, then checks it with `&&`.
+- **Check the proxy option against the sandbox.** `--proxy auto` reads the lowercase
+  `https_proxy` variable, which the sandbox sets. So the skill tells the agents to always pass it.
+
+Test result: under the full sandbox lockdown, and through ARTEX's real egress proxy, a full scan of
+an HTTPS test server took 48 seconds. It made 27 allowed connections and wrote a 178-entry JSON
+report. It flagged the self-signed certificate, the missing SAN and the missing OCSP/CRL. The
+matching skill is `skills/tls-audit/SKILL.md`.
 
 ### c) Python tool from PyPI, pinned
 
@@ -285,7 +311,8 @@ Then check:
    then `Bash` → your tool.
 3. **Task egress** shows `allow` lines to the target while the tool runs.
 
-The Juice Shop lab serves plain HTTP. To try a TLS tool, use a target that serves HTTPS.
+The Juice Shop lab serves plain HTTP. To try a TLS tool, add an HTTPS target to the lab, and remember
+to publish its port (see "Adding more lab targets" in [LAB-TESTING.md](LAB-TESTING.md)).
 
 ---
 

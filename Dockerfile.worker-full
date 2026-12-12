@@ -144,6 +144,26 @@ RUN set -eux; \
     done; \
     test -x /usr/local/bin/impacket-GetUserSPNs; test -x /usr/local/bin/impacket-psexec
 
+# -------------------------------------------------------------- testssl.sh ---
+# TLS/SSL configuration checker (GPLv2), pinned release tarball, checksum-verified.
+# It uses the system OpenSSL on arm64 (the bundled openssl.* binaries are x86 only).
+# Outside lookups (OCSP, CRL, pwnedkeys) only happen with --phone-out, which the skill forbids.
+ARG TESTSSL_VERSION=3.2.5
+ARG TESTSSL_SHA256=23bb53d50ae093b89631e9fff547c087f632bf35f7a3d7dc78dd4ffff56cd779
+RUN apt-get update \
+ && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends bsdextrautils \
+ && rm -rf /var/lib/apt/lists/* \
+ && curl -fsSL -o /tmp/testssl.tgz \
+      "https://github.com/testssl/testssl.sh/archive/refs/tags/v${TESTSSL_VERSION}.tar.gz" \
+ && echo "${TESTSSL_SHA256}  /tmp/testssl.tgz" | sha256sum -c - \
+ && mkdir -p /opt/testssl \
+ && tar -xzf /tmp/testssl.tgz -C /opt/testssl --strip-components=1 \
+ && rm -f /tmp/testssl.tgz /opt/testssl/bin/openssl.* \
+ && printf '#!/bin/sh\nexec /opt/testssl/testssl.sh "$@"\n' > /usr/local/bin/testssl \
+ && chmod 0755 /usr/local/bin/testssl \
+ && { testssl --version > /tmp/ts.txt 2>&1 || true; } \
+ && grep -q "3.2.5" /tmp/ts.txt && rm -f /tmp/ts.txt
+
 # ---------------------------------------------------------------- wrappers ---
 COPY sandbox-tools/ /usr/local/bin/
 RUN chmod 0755 /usr/local/bin/pc /usr/local/bin/zap-scan /usr/local/bin/zap \

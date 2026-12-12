@@ -47,6 +47,7 @@ the image, so they stay exactly the same.
 | **Metasploit Framework** | 6.5.15 | Rapid7 signed apt repo, signing key fingerprint asserted | Exploitation framework |
 | **ExploitDB / searchsploit** | commit `37cb0cf6` | GitLab archive, SHA-256 pinned | Offline exploit search |
 | **Nikto** | 2.6.1 | GitHub tag, commit pinned | Web server scanner |
+| **testssl.sh** | 3.2.5 | GitHub release tarball, SHA-256 pinned | TLS/SSL configuration checker (skill: `tls-audit`) |
 | **SecLists** (subset, 1.3 GB) | rev `081acf43` | GitHub, commit pinned | Wordlists |
 | impacket (51 commands) | 0.10.0 | Debian + upstream examples, SHA-256 pinned | AD / SMB / Kerberos |
 | hydra, ncrack | Debian | Debian apt | Online credential testing |

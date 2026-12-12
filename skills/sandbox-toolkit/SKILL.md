@@ -1,6 +1,6 @@
 ---
 name: sandbox-toolkit
-description: "Invoke this skill to learn which offensive tools are installed in the task sandbox (worker) and how to run them through the task egress proxy: nuclei, httpx, katana, subfinder, dalfox, ffuf, sqlmap, nikto, OWASP ZAP, Metasploit, searchsploit/ExploitDB, hydra, ncrack, john, impacket, real nmap via proxychains, and the SecLists wordlists. Use it before choosing a tool, when a tool cannot connect, or when picking a wordlist."
+description: "Invoke this skill to learn which offensive tools are installed in the task sandbox (worker) and how to run them through the task egress proxy: nuclei, httpx, katana, subfinder, dalfox, ffuf, sqlmap, nikto, OWASP ZAP, testssl.sh (TLS), Metasploit, searchsploit/ExploitDB, hydra, ncrack, john, impacket, real nmap via proxychains, and the SecLists wordlists. Use it before choosing a tool, when a tool cannot connect, or when picking a wordlist."
 ---
 
 # sandbox-toolkit: what is installed in the worker and how to use it
@@ -42,6 +42,7 @@ evidence that a host or port is closed.
 | `sqlmap` | Pass `--proxy="$HTTP_PROXY"` so requests are recorded. Output goes to `~/.local/share/sqlmap` (tmpfs); use `--output-dir=/workspace/sqlmap` to keep it. |
 | `nikto` | `nikto -h http://target -useproxy "$HTTP_PROXY" -o /workspace/nikto.txt` |
 | `zap-scan` | One-shot ZAP spider + active scan: `zap-scan http://target/ /workspace/zap.html`. Slow (minutes to tens of minutes). |
+| `testssl` | TLS/SSL configuration and TLS vulnerabilities: `testssl --proxy auto --quiet --color 0 --warnings batch --jsonfile /workspace/tls.json host:443`. `--proxy auto` is required; never use `--phone-out`. See the `tls-audit` skill. |
 | `zap` | Full ZAP CLI/daemon (headless), home in `/workspace/.zap`, outbound via the HTTP proxy. Heap `ZAP_HEAP` (default 1g). |
 
 ## Network and service testing
