@@ -9,6 +9,7 @@ Related guides:
 - [DEEPSEEK-SETUP.md](DEEPSEEK-SETUP.md): configuring a DeepSeek model profile.
 - [OLLAMA-CLOUD-SETUP.md](OLLAMA-CLOUD-SETUP.md): configuring Ollama Cloud (or a local Ollama).
 - [SANDBOX-TOOLKIT.md](SANDBOX-TOOLKIT.md): the tools the agents have inside the sandbox.
+- [ADDING-SANDBOX-TOOLS.md](ADDING-SANDBOX-TOOLS.md): installing another tool and writing a skill for it.
 
 ---
 

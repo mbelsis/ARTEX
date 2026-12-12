@@ -202,6 +202,9 @@ connection looks like a closed or filtered port, so treat it as *inconclusive*.
 
 ## 9. Updating the tools
 
+To add a **new** tool and a skill for it, see [ADDING-SANDBOX-TOOLS.md](ADDING-SANDBOX-TOOLS.md).
+
+
 | What | How |
 |---|---|
 | Everything | `./run.sh build && ./run.sh restart` (Metasploit picks up Rapid7's latest nightly; others stay pinned) |
