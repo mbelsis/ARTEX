@@ -25,7 +25,11 @@ Run every command from the `ARTEX` folder (`~/Documents/GitHub/ARTEX`).
 | Remove ARTEX, **keep data** | `./run.sh uninstall` |
 | Remove ARTEX **and all data** | `./run.sh uninstall --purge` (you must type `DELETE`) |
 | Start / stop the vulnerable lab target (Juice Shop) | `./run.sh lab up` / `./run.sh lab down` (see "Testing against a lab target" below) |
+| Check whether a Docker network overlaps a target | `./run.sh net check <ip-or-hostname>` |
+| Put ARTEX's Docker networks in a range you choose | `./run.sh net set 10.210.0.0/16`, then `./run.sh restart` |
 | Help | `./run.sh help` |
+
+Every command and parameter is described in [RUN-SH-REFERENCE.md](RUN-SH-REFERENCE.md).
 
 ---
 
@@ -281,6 +285,7 @@ The project also ships `scripts/backup.sh` for a fuller backup and restore. See 
 | ARTEX can't connect to its database after a reinstall | `.env` password doesn't match the old `artex_pgdata` (trap 1). Restore the old `.env`, or `./run.sh uninstall --purge`. |
 | Saved API keys stop working | `artex_keys` was recreated (trap 2). Re-enter them under **System**. |
 | Build fails with "no space left on device" | Free disk: `docker builder prune -af`, then `./run.sh build`. |
+| An intranet target is refused (`egress denied … not in task scope CIDRs`, or `resolved only to disallowed/private/non-public address`) although its scope is approved | A Docker network overlaps the target's subnet. Run `./run.sh net check <target>`, then see [INTRANET-TARGETS.md](INTRANET-TARGETS.md#the-targets-subnet-clashes-with-a-docker-network). |
 | `./run.sh token` shows a token but setup is already done | The old token is still in the container log; it is no longer valid or needed. |
 
 ---

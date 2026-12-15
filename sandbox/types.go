@@ -22,6 +22,9 @@ const (
 	EnvKeysRoot      = "ARTEX_KEYS_ROOT"
 	EnvTaskNetPrefix = "ARTEX_TASK_NET_PREFIX"
 	EnvEgressNet     = "ARTEX_EGRESS_NET"
+	// EnvTaskNetPool is an IPv4 CIDR the Docker backend takes the subnets of
+	// the task networks and the egress network from (DockerConfig.TaskNetPool).
+	EnvTaskNetPool   = "ARTEX_TASK_NET_POOL"
 	EnvRunnerBackend = "ARTEX_RUNNER_BACKEND"
 
 	BackendDocker     = "docker"

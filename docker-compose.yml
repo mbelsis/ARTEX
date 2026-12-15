@@ -175,6 +175,10 @@ services:
       ARTEX_HOST_KEYS_ROOT: ${ARTEX_HOST_KEYS_ROOT:-}
       ARTEX_TASK_NET_PREFIX: ${ARTEX_TASK_NET_PREFIX:-artex-task-}
       ARTEX_EGRESS_NET: ${ARTEX_EGRESS_NET:-egress-net}
+      # IPv4 range the runner takes the subnets of egress-net and of each task
+      # network from, one /24 each. Empty = Docker's default address pools.
+      # run.sh derives it from ARTEX_NET_POOL (./run.sh net set).
+      ARTEX_TASK_NET_POOL: ${ARTEX_TASK_NET_POOL:-}
       ARTEX_TASK_DNS: ${ARTEX_TASK_DNS:-}
       # Recording proxy on capture-net. While traffic capture is on, each task's
       # egress proxy joins that network, checks a request against the task scope

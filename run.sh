@@ -18,6 +18,14 @@
 #   ./run.sh uninstall --purge
 #                       remove containers, images AND data volumes (asks you to type DELETE)
 #
+# Networks (see docs/guides/INTRANET-TARGETS.md, "The target's subnet clashes with a Docker network"):
+#   ./run.sh net                 show ARTEX's address pool and every Docker network's subnet
+#   ./run.sh net check <target>  does a Docker network overlap this IP or hostname?
+#   ./run.sh net set <cidr>      put ARTEX's networks in this range (a private a.b.0.0/16),
+#                                saved as ARTEX_NET_POOL in .env; applies on ./run.sh restart
+#   ./run.sh net clear           go back to the subnets Docker picks
+#   ./run.sh start --net <cidr>  the same as: net set <cidr>, then start (also: restart, install)
+#
 # Lab targets (deliberately vulnerable, see docker-compose.lab.yml and docs/guides/LAB-TESTING.md):
 #   ./run.sh lab up     start it: Juice Shop (10.250.0.10:3000) and a weak SSH server (10.250.0.11:22)
 #   ./run.sh lab down   stop and remove it
@@ -43,6 +51,47 @@ COMPOSE_FILES=(-f docker-compose.yml)
 case "$(uname -s)" in
   Darwin|MINGW*|MSYS*|CYGWIN*) COMPOSE_FILES+=(-f docker-compose.desktop.yml) ;;
 esac
+
+# ---- address pool ----------------------------------------------------------
+# ARTEX_NET_POOL in .env is a private a.b.0.0/16. The compose networks get its first
+# three /24s (docker-compose.netpool.yml); the runner creates egress-net and the
+# task networks from its upper half (ARTEX_TASK_NET_POOL).
+NET_OVERLAY=docker-compose.netpool.yml
+
+net_pool() {
+  [ -f .env ] || return 0
+  # "|| true": no match is not an error under set -e / pipefail.
+  { grep -E '^ARTEX_NET_POOL=' .env || true; } | tail -1 | cut -d= -f2- | tr -d ' "\r'"'"
+}
+
+# Print "a.b" for a valid pool, or fail with the reason on stderr.
+net_pool_prefix() {
+  local pool=$1 a b
+  if ! printf '%s' "$pool" | grep -Eq '^[0-9]{1,3}\.[0-9]{1,3}\.0\.0/16$'; then
+    echo "'$pool' is not of the form a.b.0.0/16 (for example 10.210.0.0/16)" >&2; return 1
+  fi
+  a=${pool%%.*}; b=${pool#*.}; b=${b%%.*}
+  if [ "$a" -eq 10 ] && [ "$b" -le 255 ]; then :
+  elif [ "$a" -eq 172 ] && [ "$b" -ge 16 ] && [ "$b" -le 31 ]; then :
+  elif [ "$a" -eq 192 ] && [ "$b" -eq 168 ]; then :
+  else
+    echo "'$pool' is not a private range (10.x.0.0/16, 172.16-31.0.0/16 or 192.168.0.0/16)" >&2; return 1
+  fi
+  printf '%s.%s' "$a" "$b"
+}
+
+# Called before every compose command: add the overlay and export its variables.
+apply_net_pool() {
+  local pool pfx
+  pool=$(net_pool)
+  [ -n "$pool" ] || return 0
+  pfx=$(net_pool_prefix "$pool") || die "ARTEX_NET_POOL in .env is invalid. Fix it with: ./run.sh net set <cidr>"
+  export ARTEX_NET_DEFAULT_SUBNET="$pfx.0.0/24" ARTEX_NET_RUNNER_SUBNET="$pfx.1.0/24" \
+         ARTEX_NET_CAPTURE_SUBNET="$pfx.2.0/24" ARTEX_TASK_NET_POOL="$pfx.128.0/17"
+  COMPOSE_FILES+=(-f "$NET_OVERLAY")
+}
+apply_net_pool
+
 compose() { docker compose "${COMPOSE_FILES[@]}" "$@"; }
 
 IMAGES=(artex:local artex-runner:local artex-worker:local artex-egress-proxy:local artex-worker-full:local)
@@ -152,9 +201,61 @@ report_worker_image() {
   fi
 }
 
+ip_to_int() {
+  local a b c d
+  IFS=. read -r a b c d <<EOF2
+$1
+EOF2
+  echo $(( (a << 24) + (b << 16) + (c << 8) + d ))
+}
+
+# cidr_contains <cidr> <ipv4>
+cidr_contains() {
+  local bits=${1#*/} net ip mask
+  net=$(ip_to_int "${1%/*}"); ip=$(ip_to_int "$2")
+  mask=$(( bits == 0 ? 0 : (0xffffffff << (32 - bits)) & 0xffffffff ))
+  [ $(( net & mask )) -eq $(( ip & mask )) ]
+}
+
+# cidr_overlap <cidr> <cidr>: one contains the other's first address.
+cidr_overlap() { cidr_contains "$1" "${2%/*}" || cidr_contains "$2" "${1%/*}"; }
+
+# One line per IPv4 subnet of a Docker network: "<name> <subnet> <owner>", where owner is
+# "artex" for the networks of this stack and "other" for the rest.
+docker_subnets() {
+  local id
+  for id in $(docker network ls -q); do
+    docker network inspect "$id" -f \
+      '{{$n := .}}{{range .IPAM.Config}}{{$n.Name}} {{.Subnet}} {{if or (eq (index $n.Labels "com.docker.compose.project") "artex") (eq (index $n.Labels "artex.managed_by") "artex-runner")}}artex{{else}}other{{end}}{{"\n"}}{{end}}' \
+      2>/dev/null || true
+  done | grep -E '^[^ ]+ [0-9]+\.[0-9]+\.[0-9]+\.[0-9]+/[0-9]+ ' || true
+}
+
+# After a pool change, the networks the runner created earlier (egress-net, artex-task-N)
+# still have their old subnets, and "compose down" does not remove them. Remove the ones
+# outside the pool, with the task sandboxes on them; the runner recreates both on the
+# next command of a task.
+move_runner_networks() {
+  local want=${ARTEX_TASK_NET_POOL:-} id name subnet stale=""
+  [ -n "$want" ] || return 0
+  for id in $(docker network ls -q --filter label=artex.managed_by=artex-runner); do
+    name=$(docker network inspect "$id" -f '{{.Name}}')
+    subnet=$(docker network inspect "$id" -f '{{range .IPAM.Config}}{{.Subnet}} {{end}}' | awk '{print $1}')
+    case "$subnet" in *.*.*.*/*) ;; *) continue ;; esac
+    cidr_contains "$want" "${subnet%/*}" || stale="$stale $name"
+  done
+  [ -n "$stale" ] || return 0
+  warn "moving runner networks into the address pool ($want):$stale"
+  local boxes
+  boxes=$(docker ps -aq --filter label=artex.managed_by=artex-runner)
+  [ -z "$boxes" ] || docker rm -f $boxes >/dev/null
+  docker network rm $stale >/dev/null || warn "could not remove:$stale (remove them with: docker network rm ...)"
+}
+
 # ---- commands --------------------------------------------------------------
 cmd_start() {
   preflight
+  move_runner_networks
   ok "starting ARTEX..."
   compose up -d
   ok "waiting for the console at $URL ..."
@@ -281,6 +382,113 @@ cmd_status() {
   if console_up; then ok "console answering at $URL"; else warn "console not answering at $URL"; fi
 }
 
+# Resolve a target (IPv4 address or hostname) to an IPv4 address with the host's resolver.
+resolve_target() {
+  local t=$1 ip=""
+  if printf '%s' "$t" | grep -Eq '^[0-9]{1,3}(\.[0-9]{1,3}){3}$'; then echo "$t"; return; fi
+  if command -v python3 >/dev/null 2>&1; then
+    ip=$(python3 -c 'import socket,sys; print(socket.gethostbyname(sys.argv[1]))' "$t" 2>/dev/null || true)
+  elif command -v getent >/dev/null 2>&1; then
+    ip=$(getent ahostsv4 "$t" | awk 'NR==1{print $1}' || true)
+  fi
+  [ -n "$ip" ] || die "could not resolve '$t' on this machine. Pass its IP address instead."
+  echo "$ip"
+}
+
+set_net_pool() {
+  local pool=$1 pfx name subnet owner clash=""
+  pfx=$(net_pool_prefix "$pool") || die "use a private a.b.0.0/16, for example: ./run.sh net set 10.210.0.0/16"
+  [ -f .env ] || die ".env is missing. Run ./run.sh install first (you can add --net $pool)."
+  ensure_docker
+  while read -r name subnet owner; do
+    [ -n "$name" ] || continue
+    [ "$owner" = other ] && cidr_overlap "$pool" "$subnet" && clash="$clash
+    $name $subnet"
+  done <<EOF2
+$(docker_subnets)
+EOF2
+  [ -z "$clash" ] || die "$pool overlaps Docker networks of other projects:$clash
+       Pick another range. ./run.sh net lists the subnets in use."
+  if grep -q '^ARTEX_NET_POOL=' .env; then
+    sed -i.bak "s|^ARTEX_NET_POOL=.*|ARTEX_NET_POOL=$pool|" .env && rm -f .env.bak
+  else
+    printf '\n# Address range of the ARTEX Docker networks (set by run.sh net set)\nARTEX_NET_POOL=%s\n' "$pool" >> .env
+  fi
+  ok "address pool set: ARTEX_NET_POOL=$pool"
+  printf '  compose networks  %s.0.0/24, %s.1.0/24, %s.2.0/24\n' "$pfx" "$pfx" "$pfx"
+  printf '  egress-net and task networks  one /24 each from %s.128.0/17\n' "$pfx"
+}
+
+cmd_net() {
+  local pool name subnet owner
+  pool=$(net_pool)
+  case "${1:-show}" in
+    show)
+      ensure_docker
+      if [ -n "$pool" ]; then ok "address pool: $pool (ARTEX_NET_POOL in .env)"
+      else ok "address pool: not set; Docker picks the subnets (set one with: ./run.sh net set <cidr>)"; fi
+      printf '\n  %-44s %-20s %s\n' NETWORK SUBNET OWNER
+      docker_subnets | sort -k3,3 -k1,1 | while read -r name subnet owner; do
+        printf '  %-44s %-20s %s\n' "$name" "$subnet" "$owner"
+      done
+      ;;
+    check)
+      [ -n "${2:-}" ] || die "usage: ./run.sh net check <ip-or-hostname>"
+      ensure_docker
+      local ip hits=0
+      ip=$(resolve_target "$2")
+      [ "$ip" = "$2" ] || ok "$2 resolves to $ip on this machine"
+      while read -r name subnet owner; do
+        [ -n "$name" ] || continue
+        if cidr_contains "$subnet" "$ip"; then
+          hits=$((hits + 1))
+          if [ "$owner" = artex ]; then
+            warn "CLASH: $ip is inside ARTEX's network $name ($subnet). Fix: ./run.sh net set <cidr>, then ./run.sh restart"
+          else
+            warn "CLASH: $ip is inside the Docker network $name ($subnet) of another project. Remove that network, or move Docker's default address pools"
+          fi
+        fi
+      done <<EOF2
+$(docker_subnets)
+EOF2
+      [ "$hits" -eq 0 ] || exit 1
+      ok "no Docker network overlaps $ip"
+      [ -n "$pool" ] || warn "no address pool is set, so a later task network can still land on this range. To rule it out: ./run.sh net set <cidr>"
+      ;;
+    set)
+      [ -n "${2:-}" ] || die "usage: ./run.sh net set <a.b.0.0/16>   (for example 10.210.0.0/16)"
+      set_net_pool "$2"
+      ok "apply it with: ./run.sh restart   (this ends the sandboxes of running tasks; they are recreated when a task continues)"
+      ;;
+    clear)
+      [ -n "$pool" ] || { ok "no address pool is set"; return; }
+      sed -i.bak '/^# Address range of the ARTEX Docker networks (set by run.sh net set)$/d; /^ARTEX_NET_POOL=/d' .env && rm -f .env.bak
+      ok "address pool cleared; Docker picks the subnets again after: ./run.sh restart"
+      warn "egress-net and existing task networks keep their subnets until removed (docker network rm egress-net)"
+      ;;
+    *) die "usage: ./run.sh net [show | check <target> | set <cidr> | clear]" ;;
+  esac
+}
+
+# "--net <cidr>" on start, restart and install: save the pool, then re-run without the flag
+# so the compose files and variables are set up for it.
+net_flag() {
+  local cmd=$1; shift
+  local rest=() pool=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --net) [ -n "${2:-}" ] || die "usage: ./run.sh $cmd --net <a.b.0.0/16>"; pool=$2; shift 2 ;;
+      --net=*) pool=${1#--net=}; shift ;;
+      *) rest+=("$1"); shift ;;
+    esac
+  done
+  [ -n "$pool" ] || return 0
+  if [ "$cmd" = install ]; then ensure_docker; create_env; fi
+  if [ "$cmd" = restart ]; then cmd_stop; cmd=start; fi
+  set_net_pool "$pool"
+  exec "$0" "$cmd" ${rest[@]+"${rest[@]}"}
+}
+
 LAB=(docker compose -f docker-compose.lab.yml)
 LAB_TARGET="http://10.250.0.10:3000"
 cmd_lab() {
@@ -312,6 +520,10 @@ cmd_lab() {
 }
 
 case "${1:-start}" in
+  start|restart|install) net_flag "$@" ;;
+esac
+
+case "${1:-start}" in
   start)   cmd_start ;;
   stop)    cmd_stop ;;
   restart) cmd_stop; cmd_start ;;
@@ -323,6 +535,7 @@ case "${1:-start}" in
   install)   shift; cmd_install "$@" ;;
   uninstall) shift; cmd_uninstall "$@" ;;
   lab)       shift; cmd_lab "$@" ;;
-  -h|--help|help) sed -n '2,27p' "$0" | sed 's/^# \{0,1\}//' ;;
+  net)       shift; cmd_net "$@" ;;
+  -h|--help|help) sed -n '2,35p' "$0" | sed 's/^# \{0,1\}//' ;;
   *) die "unknown command '$1' (try: ./run.sh help)" ;;
 esac

@@ -57,6 +57,11 @@ type DockerConfig struct {
 	// are on it; a proxy joins it while it is chained and its subnet is on
 	// every proxy's never-list.
 	CaptureNet string
+	// TaskNetPool, when valid, is the IPv4 range the runner takes the subnet
+	// of every network it creates from (the task networks and the egress
+	// network), one /24 each. Zero keeps Docker's default address pools, which
+	// can collide with an intranet target's subnet.
+	TaskNetPool netip.Prefix
 }
 
 // captureRequest is the capture state one exec request asks for.
@@ -338,16 +343,110 @@ func (b *DockerBackend) ensureNetwork(ctx context.Context, name string, internal
 		"Internal":       internal,
 		"Labels":         labels,
 	}
+	if !b.cfg.TaskNetPool.IsValid() {
+		_, err := b.createNetwork(ctx, name, payload)
+		return err
+	}
+	// Another creator can take the chosen subnet between the list and the
+	// create; Docker then refuses the overlap and the next free one is tried.
+	var skip []netip.Prefix
+	for range poolCreateAttempts {
+		subnet, err := b.freePoolSubnet(ctx, skip)
+		if err != nil {
+			return fmt.Errorf("create network %s: %w", name, err)
+		}
+		payload["IPAM"] = map[string]any{"Driver": "default", "Config": []map[string]string{{"Subnet": subnet.String()}}}
+		overlap, err := b.createNetwork(ctx, name, payload)
+		if err == nil || !overlap {
+			return err
+		}
+		skip = append(skip, subnet)
+	}
+	return fmt.Errorf("create network %s: no usable subnet in pool %s after %d attempts", name, b.cfg.TaskNetPool, poolCreateAttempts)
+}
+
+// poolCreateAttempts bounds the retries of a pool subnet Docker refused as
+// overlapping.
+const poolCreateAttempts = 8
+
+// poolSubnetBits is the size of the subnet a network gets from TaskNetPool.
+const poolSubnetBits = 24
+
+// createNetwork posts one network create. A name that already exists is not
+// an error. overlap reports that Docker refused the subnet because it overlaps
+// another network's.
+func (b *DockerBackend) createNetwork(ctx context.Context, name string, payload map[string]any) (overlap bool, err error) {
 	cresp, err := b.dockerDo(ctx, http.MethodPost, "/networks/create", payload)
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer cresp.Body.Close()
 	if cresp.StatusCode >= 300 && cresp.StatusCode != http.StatusConflict {
 		raw, _ := io.ReadAll(io.LimitReader(cresp.Body, 4096))
-		return fmt.Errorf("create network %s: HTTP %d: %s", name, cresp.StatusCode, string(raw))
+		return strings.Contains(strings.ToLower(string(raw)), "overlap"),
+			fmt.Errorf("create network %s: HTTP %d: %s", name, cresp.StatusCode, string(raw))
+	}
+	return false, nil
+}
+
+// ValidateTaskNetPool checks a pool for DockerConfig.TaskNetPool: an IPv4
+// prefix wide enough for at least four /24 networks.
+func ValidateTaskNetPool(p netip.Prefix) error {
+	if !p.IsValid() || !p.Addr().Is4() {
+		return fmt.Errorf("task network pool %q: want an IPv4 CIDR", p)
+	}
+	if p != p.Masked() {
+		return fmt.Errorf("task network pool %s: host bits set (did you mean %s?)", p, p.Masked())
+	}
+	if p.Bits() < 8 || p.Bits() > poolSubnetBits-2 {
+		return fmt.Errorf("task network pool %s: prefix length must be between /8 and /%d", p, poolSubnetBits-2)
 	}
 	return nil
+}
+
+// freePoolSubnet returns the first /24 of TaskNetPool that overlaps no
+// existing Docker network and none of skip.
+func (b *DockerBackend) freePoolSubnet(ctx context.Context, skip []netip.Prefix) (netip.Prefix, error) {
+	resp, err := b.dockerDo(ctx, http.MethodGet, "/networks", nil)
+	if err != nil {
+		return netip.Prefix{}, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		return netip.Prefix{}, fmt.Errorf("list networks: HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(raw)))
+	}
+	var nets []struct {
+		IPAM struct {
+			Config []struct{ Subnet string }
+		}
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&nets); err != nil {
+		return netip.Prefix{}, fmt.Errorf("list networks: %w", err)
+	}
+	used := slices.Clone(skip)
+	for _, n := range nets {
+		for _, c := range n.IPAM.Config {
+			if p, err := netip.ParsePrefix(c.Subnet); err == nil {
+				used = append(used, p.Masked())
+			}
+		}
+	}
+	pool := b.cfg.TaskNetPool.Masked()
+	for a := pool.Addr(); pool.Contains(a); {
+		cand := netip.PrefixFrom(a, poolSubnetBits)
+		if !slices.ContainsFunc(used, cand.Overlaps) {
+			return cand, nil
+		}
+		// Step to the next /24: the third octet carries into the second and first.
+		o := a.As4()
+		n := (uint32(o[0])<<16 | uint32(o[1])<<8 | uint32(o[2])) + 1
+		if n > 0xffffff {
+			break
+		}
+		a = netip.AddrFrom4([4]byte{byte(n >> 16), byte(n >> 8), byte(n), 0})
+	}
+	return netip.Prefix{}, fmt.Errorf("no free /%d subnet left in pool %s", poolSubnetBits, pool)
 }
 
 // proxyNeverList is the ARTEX_NEVER_CIDRS of a task's proxy: neverCIDRs, the

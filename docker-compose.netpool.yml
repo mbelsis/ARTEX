@@ -1,0 +1,26 @@
+# Fixed-subnet overlay. run.sh adds it when ARTEX_NET_POOL is set in .env
+# (./run.sh net set <a.b.0.0/16>) and exports the three subnets below, which it
+# derives from the pool. Do not add this file by hand without setting them.
+#
+# Why this exists: Docker gives each network a subnet from its own default pools
+# (often 172.17-31.x.x and 192.168.x.x). If your intranet uses the same range,
+# traffic to the target goes to the local Docker bridge, and the task's egress
+# proxy refuses the address. With a pool, every ARTEX network sits in a range
+# you chose. See docs/guides/INTRANET-TARGETS.md.
+#
+# The networks the runner creates (egress-net and one network per task) take
+# their subnets from the upper half of the same pool (ARTEX_TASK_NET_POOL in
+# docker-compose.yml).
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: ${ARTEX_NET_DEFAULT_SUBNET:?set by run.sh from ARTEX_NET_POOL}
+  runner-net:
+    ipam:
+      config:
+        - subnet: ${ARTEX_NET_RUNNER_SUBNET:?set by run.sh from ARTEX_NET_POOL}
+  capture-net:
+    ipam:
+      config:
+        - subnet: ${ARTEX_NET_CAPTURE_SUBNET:?set by run.sh from ARTEX_NET_POOL}

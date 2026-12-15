@@ -6,6 +6,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"os/signal"
 	"strings"
@@ -64,6 +65,18 @@ func buildBackend() (sandbox.Backend, error) {
 		if dh := strings.TrimSpace(os.Getenv("DOCKER_HOST")); strings.HasPrefix(dh, "unix://") {
 			sock = strings.TrimPrefix(dh, "unix://")
 		}
+		var taskNetPool netip.Prefix
+		if v := strings.TrimSpace(os.Getenv(sandbox.EnvTaskNetPool)); v != "" {
+			p, err := netip.ParsePrefix(v)
+			if err != nil {
+				return nil, fmt.Errorf("invalid %s=%q: %w", sandbox.EnvTaskNetPool, v, err)
+			}
+			if err := sandbox.ValidateTaskNetPool(p); err != nil {
+				return nil, fmt.Errorf("invalid %s: %w", sandbox.EnvTaskNetPool, err)
+			}
+			taskNetPool = p
+			log.Printf("[runner] task and egress networks take their subnets from %s", p)
+		}
 		log.Printf("[runner] backend=docker socket=%s", sock)
 		return sandbox.NewDockerBackend(sandbox.DockerConfig{
 			SocketPath:        sock,
@@ -81,6 +94,7 @@ func buildBackend() (sandbox.Backend, error) {
 			TaskDNS:           parseDNSList(os.Getenv("ARTEX_TASK_DNS")),
 			CaptureUpstream:   strings.TrimSpace(os.Getenv(sandbox.EnvCaptureUpstream)),
 			CaptureNet:        envOr(sandbox.EnvCaptureNet, sandbox.DefaultCaptureNet),
+			TaskNetPool:       taskNetPool,
 		}), nil
 	case sandbox.BackendKubernetes:
 		cfg, err := sandbox.KubeConfigFromEnv()

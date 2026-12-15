@@ -50,11 +50,12 @@ an address of the Docker host).
    curl -sk -o /dev/null -w '%{http_code}\n' https://10.20.30.40/
    ```
    If this fails, fix the network first (VPN, firewall, routing). ARTEX can't reach what its host can't.
-2. **Check for a subnet clash** (see below):
+2. **Check for a subnet clash** (see [below](#the-targets-subnet-clashes-with-a-docker-network)):
    ```bash
-   docker network inspect $(docker network ls -q) -f '{{.Name}} {{range .IPAM.Config}}{{.Subnet}} {{end}}'
+   ./run.sh net check 10.20.30.40
    ```
-   No Docker network's subnet may contain the target's address.
+   No Docker network's subnet may contain the target's address. If one does, fix that first: no scope entry
+   gets around it.
 3. **Create the task**, describe the target in it, and add the test accounts if needed.
 4. **Add the scope:** in *Task → Overview → Test scope*, add:
    - the IP as a `/32`, for example `10.20.30.40/32` (or a small CIDR if the application spans several servers);
@@ -86,19 +87,88 @@ address as the target and skip DNS.
 
 ### The target's subnet clashes with a Docker network
 
-Docker gives its networks private subnets, often `172.17.0.0/16`–`172.31.0.0/16` and `192.168.x.0/20`. If the
-intranet uses the same range, traffic to the target goes to the local Docker bridge instead of the LAN. If that
-subnet is one of ARTEX's own networks, the proxy also refuses it outright.
+This is the most common reason an intranet target stays unreachable after you approved its scope.
 
-The fix is on the Docker side:
-- remove the clashing network if it isn't needed; or
-- move Docker's address pool away from your intranet ranges in the Docker daemon settings (`daemon.json`, or
-  *Docker Desktop → Settings → Docker Engine*), for example:
-  ```json
-  { "default-address-pools": [ { "base": "10.200.0.0/16", "size": 24 } ] }
-  ```
-  This applies to networks created afterwards. Existing networks keep their subnets until they are recreated
-  (for ARTEX: `docker compose down`, then `up`).
+**What happens.** Docker gives every network it creates a private subnet from its own default pools, often
+`172.17.0.0/16`–`172.31.0.0/16` and `192.168.x.0/20`. ARTEX has several such networks: `egress-net`,
+`capture-net`, `artex_default`, `artex_runner-net` and one `artex-task-N` per task. If one of them lands on the range
+your intranet uses, two things go wrong:
+
+- **Routing.** The Docker host owns that subnet locally, so traffic to the target goes to the Docker bridge, not to
+  your LAN.
+- **The never-list.** The subnets of `egress-net`, `capture-net` and the task's own network can never be opened,
+  whatever the scope says. The proxy checks them before it looks at the scope CIDRs.
+
+**A real case.** The target `web-lab2.example.prv` resolved to `192.168.104.191`, and Docker had given `egress-net`
+the subnet `192.168.96.0/20`, which covers `192.168.96.0`–`192.168.111.255`. Both scope entries were approved and
+`network_access` reported `in_scope`, yet every request failed.
+
+**How to recognise it.** The messages point at the scope, which is misleading here:
+
+| What you see | Where |
+| --- | --- |
+| `egress denied: "<host>" resolved only to disallowed/private/non-public address <ip>` | `curl` in the sandbox (HTTP 403), by hostname |
+| `egress denied: IP <ip> is not in task scope CIDRs (approve target in Task Scope; …)` | by IP address, **even though the `/32` is approved** |
+| Every port `INCONCLUSIVE (proxy-refused)` | the nmap shim |
+| `deny` for the target in the task's egress log | *Task → Task egress* |
+
+If the scope is approved and you still get these, check for a clash before anything else.
+
+**Check.** Give `run.sh` the target's IP address or hostname:
+
+```bash
+./run.sh net check 192.168.104.191
+```
+
+It prints `CLASH` with the name and subnet of each Docker network that contains the address, and says whether the
+network is ARTEX's or another project's. `./run.sh net` lists every Docker network with its subnet.
+
+**Fix 1: give ARTEX its own address range (recommended).** Pick a private `a.b.0.0/16` that neither your intranet
+nor another Docker project uses, and tell `run.sh`:
+
+```bash
+./run.sh net set 10.210.0.0/16
+./run.sh restart
+```
+
+`net set` saves the range as `ARTEX_NET_POOL` in `.env`. From the next start, every ARTEX network takes its subnet
+from it, so Docker no longer chooses:
+
+| Networks | Subnets (for `10.210.0.0/16`) |
+| --- | --- |
+| `artex_default`, `artex_runner-net`, `capture-net` | `10.210.0.0/24`, `10.210.1.0/24`, `10.210.2.0/24` |
+| `egress-net` and each `artex-task-N` | the next free `/24` in `10.210.128.0/17` (room for 128 networks) |
+
+The restart ends the sandboxes of running tasks. They are recreated when a task continues, so reply to a paused
+intent afterwards. `./run.sh start --net 10.210.0.0/16` sets the range and starts in one command. The parameters
+are described in [RUN-SH-REFERENCE.md](RUN-SH-REFERENCE.md#networks).
+
+The runner needs to know the option: after you pull this change, run `./run.sh build` once before you rely on it.
+An older runner image ignores the range for `egress-net` and the task networks.
+
+**Fix 2: move Docker's default address pools.** Use this when the clashing network belongs to **another** Docker
+project, or when you want every project off your intranet range. In the Docker daemon settings (`daemon.json`, or
+*Docker Desktop → Settings → Docker Engine*) add, for example:
+
+```json
+{ "default-address-pools": [ { "base": "10.200.0.0/16", "size": 24 } ] }
+```
+
+Apply and restart Docker. This restarts every container on the machine, and containers with the `always` restart
+policy come back even if you had stopped them. It applies to networks created afterwards: existing networks keep
+their subnets until they are recreated (for ARTEX: `./run.sh stop`, `docker network rm egress-net`, `./run.sh`).
+
+**Which fix when.**
+
+| Situation | Fix |
+| --- | --- |
+| `net check` names an ARTEX network | Fix 1 |
+| `net check` names another project's network | Remove that network (`docker network rm <name>`) if it isn't needed, or Fix 2 and recreate it |
+| You test many intranet ranges and don't want to think about it again | Both: Fix 1 keeps ARTEX in a known range on any machine |
+
+Afterwards `./run.sh net check <target>` should print `no Docker network overlaps <ip>`, and the first request in
+the task's egress log should show `allow`. A port scan then produces many `error` lines: those are closed ports
+(the proxy allowed the connection and the server didn't accept it), not refusals.
 
 ### Block rules
 
