@@ -52,7 +52,12 @@ func TestDockerfileBaseImagesArePinnedByDigest(t *testing.T) {
 				continue
 			}
 			image := args[0]
-			if !stages[strings.ToLower(image)] && image != "scratch" && !digest.MatchString(image) {
+			// An image this repository builds on the same host (artex:local,
+			// artex-worker:local) has no registry digest to pin: Docker resolves
+			// a bare name:local from the local image store. Anything with a
+			// registry or a namespace in its name still needs a digest.
+			builtHere := strings.HasSuffix(image, ":local") && !strings.Contains(image, "/")
+			if !stages[strings.ToLower(image)] && image != "scratch" && !builtHere && !digest.MatchString(image) {
 				t.Errorf("%s:%d: FROM %s is not pinned as tag@sha256:<digest>", f, i+1, image)
 			}
 			if len(args) >= 3 && strings.EqualFold(args[1], "AS") {
